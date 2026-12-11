@@ -1,0 +1,1 @@
+{"name":"ava-studio","version":"1.0.0","private":true,"type":"module","scripts":{"check":"node --check src/app.js && node --check src/audio.js && node --check src/db.js && node --check sw.js"}}
