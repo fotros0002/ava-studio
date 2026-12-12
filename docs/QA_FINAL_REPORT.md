@@ -12,9 +12,11 @@
 | مخزن | `fotros0002/ava-studio` |
 | شاخهٔ کاری (تنها شاخهٔ مجاز) | `qa/full-qa-20261212` |
 | شاخهٔ مبنا | `main` @ `7d2c0f7` |
-| SHA نهایی | **`b0309c8`** |
+| SHA نهایی کد | **`b0309c8`** (آخرین کامیتِ اثرگذار بر کد/تست) |
+| HEAD شاخه هنگام انتشار گزارش | `54eb105` (فقط docs) و کامیتِ همین خط — هر دو docs-only |
 | PR | [#2](https://github.com/fotros0002/ava-studio/pull/2) — باز، **Merge نشده** |
-| Run نهایی CI | [48979212952](https://github.com/fotros0002/ava-studio/actions/runs/48979212952) — **success** (هر دو job) |
+| Run نهایی CI روی کد | [48979212952](https://github.com/fotros0002/ava-studio/actions/runs/48979212952) @ `b0309c8` — **success** (هر دو job) |
+| بازتولیدپذیری | [48980276734](https://github.com/fotros0002/ava-studio/actions/runs/48980276734) @ `54eb105` — **success** (هر دو job)؛ و run سبز این docs-only کامیت |
 | نسخهٔ اندروید هدف | compileSdk 35 / targetSdk 35 / minSdk 26 / NDK 26.1.10909125 |
 | Gradle / AGP / Kotlin | 8.9 / 8.6.1 / 2.0.21 |
 | JDK در CI | 17 (Temurin) |
@@ -102,10 +104,10 @@
 | BUG-26 | چک ABI در Workflow فقط «حداقل یک» ABI را می‌دید (`grep -E \|`) | حلقهٔ تک‌به‌تک روی هر ۳ ABI |
 | BUG-27 | `fallbackToDestructiveMigration()` در `AppModule` خطر پاک‌شدن داده در تغییر schema آینده است | **فعلاً تغییر نکرد** (DB v1 بدون Migration، تغییر آن رفتار را عوض نمی‌کند)؛ به‌عنوان ریسک مستند شد و برای نسخهٔ بعد باید با Migration واقعی حذف شود |
 
-## ۴. تست‌های جدید (از صفر تا ۵۸+۲۰)
+## ۴. تست‌های جدید (از صفر تا ۸۶)
 
-- **JVM (`app/src/test`)** — ۷ کلاس، ۵۸ تست: TimeUtils، FftProcessor (جای‌گیری واقعی باند 1kHz در FFT)، Mappers (round-trip + fallback ورودی خراب)، AudioFormat، WavStreamWriter (ساختار RIFF بایت‌به‌بایت)، EditorSegments (ریاضی trim/cut/split)، LibraryOps (query/filter/sort/مرز نیمه‌شب محلی)، SaveRecordingUseCase (ترتیب FK و مقصد آرشیو با Fake ثبت‌کنندهٔ ترتیب).
-- **Instrumented (`app/src/androidTest`)** — ۶ کلاس: AppLaunchSmoke (RESUMED + مجوزها)، DatabaseCrud (CRUD، نقض FK، CASCADE، ترتیب)، Mp3Encoder (LAME واقعی: mono/stereo، 128/192/320، معادل‌سازی streaming، frame-sync، **رمزگشایی مستقل با MediaExtractor**)، AudioDecoder (round-trip WAV و PCM→MP3→PCM، ورودی خراب)، RecorderEngine (ضبط واقعی+مکث+ادامه+توقف؛ SKIP صادقانه اگر میکروفون نباشد)، PlaybackController (پخش واقعی؛ SKIP صادقانه بدون خروجی صدا).
+- **JVM (`app/src/test`)** — ۸ کلاس، ۶۳ تست: TimeUtils، FftProcessor (جای‌گیری واقعی باند 1kHz در FFT)، Mappers (round-trip + fallback ورودی خراب)، AudioFormat، WavStreamWriter (ساختار RIFF بایت‌به‌بایت)، WavHeaderParser (رگرسیون BUG-28)، EditorSegments (ریاضی trim/cut/split)، LibraryOps (query/filter/sort/مرز نیمه‌شب محلی)، SaveRecordingUseCase (ترتیب FK و مقصد آرشیو با Fake ثبت‌کنندهٔ ترتیب).
+- **Instrumented (`app/src/androidTest`)** — ۶ کلاس، ۲۳ تست: AppLaunchSmoke (RESUMED + مجوزها)، DatabaseCrud (CRUD، نقض FK، CASCADE، ترتیب)، Mp3Encoder (LAME واقعی: mono/stereo، 128/192/320، معادل‌سازی streaming، frame-sync، **رمزگشایی مستقل با MediaExtractor**)، AudioDecoder (round-trip WAV و PCM→MP3→PCM، ورودی خراب)، RecorderEngine (ضبط واقعی+مکث+ادامه+توقف؛ SKIP صادقانه اگر میکروفون نباشد)، PlaybackController (پخش واقعی؛ SKIP صادقانه بدون خروجی صدا).
 - رویکرد صراحت: هر تست وابسته به سخت‌افزارِ نامطمئنِ امولاتور با `AssumptionViolatedException` **SKIP** می‌شود، نه PASS جعلی.
 
 ## ۵. فایل‌های تغییر‌یافته و دلیل
@@ -120,7 +122,7 @@
 | `audio/recording/RecordingService.kt` | BUG-09 (بخش سرویس)، BUG-13 |
 | `audio/playback/PlaybackService.kt` | BUG-13 |
 | `audio/editor/EditorEngine.kt` | BUG-07، BUG-08 (+استخراج توابع خالص) |
-| `audio/processing/AudioDecoder.kt` | BUG-17، BUG-18 |
+| `audio/processing/AudioDecoder.kt` | BUG-17، BUG-18، BUG-28 |
 | `feature/dashboard/DashboardViewModel.kt` | BUG-09 (بخش UI) |
 | `feature/dashboard/RecorderPanel.kt` | BUG-22 |
 | `feature/recordings/RecordingsScreen.kt` / `RecordingsViewModel.kt` | BUG-03، BUG-21 |
@@ -128,10 +130,10 @@
 | `core/navigation/AvaApp.kt` | BUG-15 |
 | `feature/settings/SettingsScreen.kt` | BUG-16 |
 | `domain/model/Models.kt` | BUG-23 (+LibraryOps خالص) |
-| `app/build.gradle.kts`, `gradle/libs.versions.toml` | وابستگی‌های تست (junit, coroutines-test, androidx.test, espresso, room-testing, compose-ui-test) |
+| `app/build.gradle.kts`, `gradle/libs.versions.toml` | وابستگی‌های تست (junit, coroutines-test, androidx.test, espresso, room-testing, compose-ui-test) + BUG-29 |
 | `gradle.properties` | BUG-25 |
-| `.github/workflows/android-qa.yml` | BUG-14، BUG-26، گیت‌های جدید |
-| `app/src/test/**`, `app/src/androidTest/**` | BUG-00: «هیچ تستی وجود نداشت» → مجموعهٔ کامل |
+| `.github/workflows/android-qa.yml` | BUG-14، BUG-26، گیت‌های جدید + اسکریپت فایل‌محور امولاتور |
+| `app/src/test/**`, `app/src/androidTest/**` | BUG-00: «هیچ تستی وجود نداشت» → مجموعهٔ کامل (۶۳ + ۲۳ تست) |
 
 **چیزی حذف یا بازنویسی نشد مگر برای رفع باگ مستند در جدول بالا؛ هیچ تغییر ظاهری/بیمعنایی انجام نشد.**
 
@@ -147,22 +149,23 @@
 ## ۷. شواهد
 
 - **Workflow**: `.github/workflows/android-qa.yml` — دو Job: (1) Build/Lint/Unit + APK/AAB + چک ۳ ABI، (2) امولاتور KVM + `connectedDebugAndroidTest` + `am start` smoke + gate Logcat + اسکرین‌شات.
-- **Run نهایی (سبز)**: [48979212952](https://github.com/fotros0002/ava-studio/actions/runs/48979212952) @ `b0309c8` — هر دو job **success**:
+- **Run نهایی روی کد (سبز)**: [48979212952](https://github.com/fotros0002/ava-studio/actions/runs/48979212952) @ `b0309c8` — هر دو job **success**:
   - [Build/lint/unit](https://github.com/fotros0002/ava-studio/actions/runs/48979212952/job/150647713509): ۶۳ تست Unit ۰ شکست، Lint ۰ خطا، APK/AAB ساخته شد، چک ۳ ABI موفق.
   - [Emulator](https://github.com/fotros0002/ava-studio/actions/runs/48979212952/job/150647713818): ۲۳/۲۳ instrumented (۰ skip)، smoke: pid=4800 بقا + **no app crash in logcat**.
+- **بازتولیدپذیری**: [48980276734](https://github.com/fotros0002/ava-studio/actions/runs/48980276734) @ `54eb105` — هر دو job **success** (docs-only commit؛ اثبات پایداری خط لوله روی HEAD).
 - **Run های کلیدی مسیر رفع**:
   - `48925735637` (c4301a4): وضعیت قبل — Lint ۴ خطا + امولاتور Timeout (شواهد ریشهٔ KVM در log).
   - `48967984502` (3fe4e39): KVM رفع شد، امولاتور بوت و CMake هر ۳ ABI موفق؛ شکست‌های کامپایل تست کشف و رفع شد.
   - `48971140369` (697ee01): runner قدیمی کشف شد (BUG-29).
   - `48977519108` (80ac492): ۲۳/۲۳ instrumented پاس (۰ skip) — باگ پارسر WAV همان‌جا رفع شد؛ فقط خطای اسکریپت shell مانده بود.
-- **Artifacts (14 روز، Run نهایی)**:
-  - `ava-android-build-dafc35be…`: `app-debug.apk`، `app-release-unsigned.apk`، `app-release.aab`، گزارش Lint، XML نتایج Unit (۶۳ تست).
-  - `ava-emulator-evidence-dafc35be…`: XML androidTest (۲۳ تست)، Logcat کامل، اسکرین‌شات Dashboard.
+- **Artifacts (14 روز)**:
+  - `ava-android-build-…`: `app-debug.apk`، `app-release-unsigned.apk`، `app-release.aab`، گزارش Lint، XML نتایج Unit (۶۳ تست).
+  - `ava-emulator-evidence-…`: XML androidTest (۲۳ تست)، Logcat کامل، اسکرین‌شات Dashboard.
 
 ## ۸. جمع‌بندی و وضعیت Merge
 
 - همهٔ P0 و P1 شناسه‌گذاری‌شده رفع شدند و با تست رگرسیون پوشش داده شدند؛ P2 رفع شد؛ P3 رفع/مستند شد.
-- پروژه از «CI سبزِ بی‌معنا» (صفر تست) به «CI سبزِ معنادار» با ۵۸+ تست واقعی و گیت‌های سخت‌گیرانه رسید.
-- **قابلیت Merge**: از نظر فنی شاخه آمادهٔ بازبینی است؛ تصمیم Merge با مالک است و **بدون تأیید صریح انجام نمی‌شود**. موارد NOT RUN (دستگاه فیزیکی، UI تعاملی) باید پیش از انتشار عمومی پوشش داده شوند.
+- پروژه از «CI سبزِ بی‌معنا» (صفر تست) به «CI سبزِ معنادار» با ۸۶ تست واقعی و گیت‌های سخت‌گیرانه رسید.
+- **قابلیت Merge**: بر اساس شواهد بالا (کد + تست + CI سبزِ دوبار تکرارشده)، شاخه از نظر فنی آمادهٔ بازبینی است؛ اما «قابل Merge» به معنای «اجازهٔ Merge» نیست — تصمیم با مالک است و **بدون تأیید صریح Merge نمی‌شود**. موارد NOT RUN (دستگاه فیزیکی، UI تعاملی) باید پیش از انتشار عمومی پوشش داده شوند.
 
 </div>
