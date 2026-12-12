@@ -53,55 +53,31 @@ class AudioDecoder @Inject constructor(
     // ---------- WAV ----------
 
     /**
+     * Pure WAV header parser (unit-testable): walks RIFF chunks with explicit
+     * positions and returns the fmt fields plus the exact data-chunk location.
+     * Implemented in the companion object as [parseWavHeader].
+     */
+    data class WavHeader(
+        val channels: Int,
+        val sampleRateHz: Int,
+        val bitsPerSample: Int,
+        val dataOffset: Long,
+        val dataLength: Long
+    )
+
+    /**
      * QA fix: the previous implementation read the entire file into RAM
      * (input.readBytes) and an hour-long WAV (hundreds of MB) would OOM.
      * Chunks are now streamed from disk; 24-bit samples are sign-extended correctly.
      */
     private fun decodeWav(path: String, onProgress: (Float) -> Unit): Decoded {
         val input = File(path)
-        var channels = 1
-        var sampleRate = 44100
-        var bitsPerSample = 16
-        var dataOffset = -1L
-        var dataLength = 0L
-
-        // Pass 1: parse RIFF chunk headers without loading the file into memory.
-        RandomAccessFile(input, "r").use { raf ->
-            val header = ByteArray(12)
-            raf.readFully(header)
-            require(
-                String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
-                    String(header, 8, 4, Charsets.US_ASCII) == "WAVE"
-            ) { "Invalid WAV file" }
-            val chunkHead = ByteArray(8)
-            var fileLen = input.length()
-            while (raf.filePointer + 8 <= fileLen) {
-                raf.readFully(chunkHead)
-                val chunkId = String(chunkHead, 0, 4, Charsets.US_ASCII)
-                val chunkSize = readUIntLE(chunkHead, 4)
-                when (chunkId) {
-                    "fmt " -> {
-                        val fmt = ByteArray(minOf(chunkSize, 64L).toInt())
-                        raf.readFully(fmt)
-                        channels = readShortLE(fmt, 2)
-                        sampleRate = readIntLE(fmt, 4)
-                        bitsPerSample = readShortLE(fmt, 14)
-                        if (chunkSize > 64L) raf.seek(raf.filePointer + (chunkSize - 64))
-                    }
-                    "data" -> {
-                        dataOffset = raf.filePointer
-                        dataLength = if (chunkSize > 0) chunkSize else (fileLen - dataOffset)
-                        // fmt always precedes data in well-formed WAVs; stop scanning
-                        // so random payload bytes can never be misread as chunk headers.
-                        return@use
-                    }
-                }
-                if (chunkId != "data") {
-                    raf.seek(raf.filePointer + chunkSize + (chunkSize % 2))
-                }
-            }
-        }
-        require(dataOffset > 0) { "Invalid WAV file: no data chunk" }
+        val header = parseWavHeader(input)
+        val channels = header.channels
+        val sampleRate = header.sampleRateHz
+        val bitsPerSample = header.bitsPerSample
+        val dataOffset = header.dataOffset
+        val dataLength = header.dataLength
 
         val bytesPerSample = bitsPerSample / 8
         val frameBytes = channels * bytesPerSample
@@ -295,4 +271,65 @@ class AudioDecoder @Inject constructor(
 
     private fun readShortLE(bytes: ByteArray, off: Int): Int =
         (bytes[off].toInt() and 0xFF) or ((bytes[off + 1].toInt() and 0xFF) shl 8)
+
+    companion object {
+        private fun readIntLE(bytes: ByteArray, off: Int): Int =
+            (bytes[off].toInt() and 0xFF) or
+                ((bytes[off + 1].toInt() and 0xFF) shl 8) or
+                ((bytes[off + 2].toInt() and 0xFF) shl 16) or
+                ((bytes[off + 3].toInt() and 0xFF) shl 24)
+
+        private fun readUIntLE(bytes: ByteArray, off: Int): Long =
+            readIntLE(bytes, off).toLong() and 0xFFFFFFFFL
+
+        private fun readShortLE(bytes: ByteArray, off: Int): Int =
+            (bytes[off].toInt() and 0xFF) or ((bytes[off + 1].toInt() and 0xFF) shl 8)
+        /**
+         * Pure WAV header parser (unit-testable): walks RIFF chunks with explicit
+         * positions and returns the fmt fields plus the exact data-chunk location.
+         */
+        fun parseWavHeader(input: File): WavHeader {
+            var channels = 1
+            var sampleRate = 44100
+            var bitsPerSample = 16
+            var dataOffset = -1L
+            var dataLength = 0L
+            RandomAccessFile(input, "r").use { raf ->
+                val header = ByteArray(12)
+                raf.readFully(header)
+                require(
+                    String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                        String(header, 8, 4, Charsets.US_ASCII) == "WAVE"
+                ) { "Invalid WAV file" }
+                val chunkHead = ByteArray(8)
+                val fileLen = input.length()
+                var chunkStart = 12L // right after "RIFF" + size + "WAVE"
+                while (chunkStart + 8 <= fileLen) {
+                    raf.seek(chunkStart)
+                    raf.readFully(chunkHead)
+                    val chunkId = String(chunkHead, 0, 4, Charsets.US_ASCII)
+                    val chunkSize = readUIntLE(chunkHead, 4)
+                    val dataStart = chunkStart + 8
+                    if (chunkId == "data") {
+                        dataOffset = dataStart
+                        dataLength = if (chunkSize > 0) chunkSize else (fileLen - dataOffset)
+                        // fmt always precedes data in well-formed WAVs; stop scanning
+                        // so random payload bytes can never be misread as chunk headers.
+                        break
+                    }
+                    if (chunkId == "fmt " && chunkSize >= 16) {
+                        raf.seek(dataStart)
+                        val fmt = ByteArray(16)
+                        raf.readFully(fmt)
+                        channels = readShortLE(fmt, 2)
+                        sampleRate = readIntLE(fmt, 4)
+                        bitsPerSample = readShortLE(fmt, 14)
+                    }
+                    chunkStart = dataStart + chunkSize + (chunkSize % 2)
+                }
+            }
+            require(dataOffset > 0) { "Invalid WAV file: no data chunk" }
+            return WavHeader(channels, sampleRate, bitsPerSample, dataOffset, dataLength)
+        }
+    }
 }
