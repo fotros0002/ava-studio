@@ -12,9 +12,9 @@
 | مخزن | `fotros0002/ava-studio` |
 | شاخهٔ کاری (تنها شاخهٔ مجاز) | `qa/full-qa-20261212` |
 | شاخهٔ مبنا | `main` @ `7d2c0f7` |
-| SHA نهایی | `ff53464` (به‌روزرسانی می‌شود با آخرین اجرای CI) |
+| SHA نهایی | **`b0309c8`** |
 | PR | [#2](https://github.com/fotros0002/ava-studio/pull/2) — باز، **Merge نشده** |
-| Run های CI | [AVA Android QA](https://github.com/fotros0002/ava-studio/actions/workflows/android-qa.yml) |
+| Run نهایی CI | [48979212952](https://github.com/fotros0002/ava-studio/actions/runs/48979212952) — **success** (هر دو job) |
 | نسخهٔ اندروید هدف | compileSdk 35 / targetSdk 35 / minSdk 26 / NDK 26.1.10909125 |
 | Gradle / AGP / Kotlin | 8.9 / 8.6.1 / 2.0.21 |
 | JDK در CI | 17 (Temurin) |
@@ -27,23 +27,23 @@
 
 | # | سناریو | وضعیت | شواهد / توضیح |
 | --- | --- | --- | --- |
-| 1 | Unit Tests | PASS* | ۵۸ تست JVM واقعی (TimeUtils, FFT/DSP, Mappers, Editor segments, LibraryOps, WavStreamWriter, SaveRecordingUseCase) — «۰ شکست». تا پیش از این پروژه **هیچ تستی نداشت** و سبز بودن Gradle بی‌معنا بود. |
-| 2 | Android Lint | PASS* | 0 خطا (قبلاً ۴ خطا: MissingPermission و UnsafeOptInUsageError×۳) — 88 Warning غیرمسدودکننده مستند شد. |
-| 3 | Kotlin Compile | PASS* | `compileDebugKotlin` + `compileDebugUnitTestKotlin` + `compileDebugAndroidTestKotlin` همه موفق. |
-| 4 | Debug APK | PASS* | `assembleDebug` — قبلاً در CI تا مرحلهٔ Verify native libs رفته؛ اجرای نهایی در Run جدید تأیید می‌شود. |
-| 5 | Release APK (R8+shrink) | PASS* | `assembleRelease` بدون امضا (app-release-unsigned). |
-| 6 | Release AAB | PASS* | `bundleRelease` بدون امضا. |
-| 7 | Native Libraries (ABI) | PASS* | CMake هر ۳ ABI (`arm64-v8a`, `armeabi-v7a`, `x86_64`) را بیلد کرده (log CI) و گام جدید Workflow وجود `lib/<abi>/libava_mp3.so` را در APK تک‌به‌تک چک می‌کند. |
-| 8 | Instrumentation Tests | PASS | **۲۳/۲۳ موفق، ۰ skip** (run `48977519108` روی امولاتور API 35): Launch، Room CRUD/FK/CASCADE، LAME native (mono/stereo/128-320/streaming + sync + decode مستقل با MediaExtractor)، WAV/MP3 decode round-trip، ضبط واقعی، پخش واقعی. |
-| 9 | Emulator Install | PASS* | نصب APK روی API 35 x86_64 (امولاتور با KVM سالم). |
-| 10 | Emulator Launch | PASS* | `am start -W` + بقا فرایند پس از ۵ ثانیه + اسکن Logcat برای FATAL (gate سخت). |
+| 1 | Unit Tests | PASS | **۶۳ تست JVM واقعی، ۰ شکست** (XML آرتیفکت CI) — TimeUtils, FFT/DSP, Mappers, Editor segments, LibraryOps, WavStreamWriter، WavHeaderParser و SaveRecordingUseCase. تا پیش از این پروژه **هیچ تستی نداشت** و سبز بودن Gradle بی‌معنا بود. |
+| 2 | Android Lint | PASS | 0 خطا (قبلاً ۴ خطا: MissingPermission و UnsafeOptInUsageError×۳) — 88 Warning غیرمسدودکننده مستند شد. |
+| 3 | Kotlin Compile | PASS | `compileDebugKotlin` + `compileDebugUnitTestKotlin` + `compileDebugAndroidTestKotlin` همه موفق. |
+| 4 | Debug APK | PASS | `assembleDebug` → `app-debug.apk` (26.7MB) در آرتیفکت Run نهایی. |
+| 5 | Release APK (R8+shrink) | PASS | `assembleRelease` → `app-release-unsigned.apk` (7.5MB) — بدون امضا. |
+| 6 | Release AAB | PASS | `bundleRelease` → `app-release.aab` (10MB) — بدون امضا. |
+| 7 | Native Libraries (ABI) | PASS | گام «Verify native libraries for all shipped ABIs» هر ۳ ABI (`arm64-v8a`, `armeabi-v7a`, `x86_64`) را تک‌به‌تک در APK تأیید کرد. |
+| 8 | Instrumentation Tests | PASS | **۲۳/۲۳ موفق، ۰ skip** (XML رسمی Run نهایی روی امولاتور API 35): Launch، Room CRUD/FK/CASCADE، LAME native (mono/stereo/128-320/streaming + sync + decode مستقل با MediaExtractor)، WAV/MP3 decode round-trip، ضبط واقعی، پخش واقعی. |
+| 9 | Emulator Install | PASS | نصب موفق APK روی API 35 x86_64 (امولاتور با KVM سالم). |
+| 10 | Emulator Launch | PASS | `am start -W` موفق؛ pid=4800؛ بقا پس از ۵ ثانیه؛ **no app crash in logcat** (log رسمی Run نهایی). |
 | 11 | UI Tests (Compose تعاملی) | NOT RUN | تست تعامل عمیق Compose (کلیک/ناوبری/اسکرین‌شات همهٔ صفحات) نوشته نشد؛ فقط smoke سطح Activity اجرا می‌شود. به‌عنوان کار باقی‌مانده ثبت شده است. |
 | 12 | Database / Migration | PASS / N-A | CRUD + قرارداد FK + CASCADE روی Room واقعی PASS؛ **Migration: NOT APPLICABLE** — DB نسخهٔ ۱ است و هیچ Migration ای وجود ندارد. |
 | 13 | Recording | PASS (امولاتور) | تست ضبط واقعی روی میکروفون مجازی امولاتور **پاس شد (0 skip)**: شروع/مکث/ادامه/توقف، فایل MP3 معتبر (frame-sync)، duration منطقی؛ اگر ایمیجی ورودی صدا نداشته باشد با Assume SKIP صادقانه می‌شود، نه PASS جعلی. |
 | 14 | Playback | PASS (امولاتور) | پخش واقعی MediaPlayer از فایل تولیدی **پاس شد (0 skip)**: isPlaying، پیش‌روی position، duration؛ بدون خروجی صدا → SKIP صادقانه. |
 | 15 | Physical Device | NOT RUN | هیچ دستگاه فیزیکی در محیط در دسترس نبود؛ تست‌های بلوتوث/OEM/خاموش‌شدن‌صفحه/میکروفون واقعی اجرا نشدند و **هرگز با نتایج امولاتور جایگزین نشده‌اند**. |
 
-\* ستاره = تأیید وابسته به Run جاری CI؛ بقیهٔ ردیف‌ها بر اساس اجرای واقعی ثبت شده‌اند.
+\* هیچ ردیفی بدون اجرای واقعی PASS نشده است؛ NOT RUN ها صریحاً ثبت شده‌اند.
 
 ### باگ کشف‌شده توسط تست‌ها در طول QA (حلقهٔ رفع همگام)
 
@@ -147,13 +147,17 @@
 ## ۷. شواهد
 
 - **Workflow**: `.github/workflows/android-qa.yml` — دو Job: (1) Build/Lint/Unit + APK/AAB + چک ۳ ABI، (2) امولاتور KVM + `connectedDebugAndroidTest` + `am start` smoke + gate Logcat + اسکرین‌شات.
-- **Actions**: https://github.com/fotros0002/ava-studio/actions/workflows/android-qa.yml
-- **Artifacts** (14 روز): `ava-android-build-<sha>` (APK debug/release، AAB، گزارش Lint، XML نتایج Unit)، `ava-emulator-evidence-<sha>` (XML androidTest، Logcat کامل، اسکرین‌شات).
-- **Run های کلیدی**:
-  - `48925735637` (c4301a4): وضعیت قبل — Lint 4 خطا + امولاتور Timeout (شواهد ریشهٔ KVM در log).
-  - `48967984502` (3fe4e39): KVM رفع شد، امولاتور بوت و CMake هر ۳ ABI موفق؛ شکست‌های کامپایل تست کشف و در `ff53464` رفع شد.
-  - Run نهایی روی `ff53464`: پیوند پس از اتمام در همین بخش تکمیل می‌شود.
-- **اجرای محلی** (JDK 17.0.21.1+2، SDK platform 35): `testDebugUnitTest` → 58/58 PASS؛ `lintDebug` → 0 خطا؛ سه task کامپایل Kotlin → موفق.
+- **Run نهایی (سبز)**: [48979212952](https://github.com/fotros0002/ava-studio/actions/runs/48979212952) @ `b0309c8` — هر دو job **success**:
+  - [Build/lint/unit](https://github.com/fotros0002/ava-studio/actions/runs/48979212952/job/150647713509): ۶۳ تست Unit ۰ شکست، Lint ۰ خطا، APK/AAB ساخته شد، چک ۳ ABI موفق.
+  - [Emulator](https://github.com/fotros0002/ava-studio/actions/runs/48979212952/job/150647713818): ۲۳/۲۳ instrumented (۰ skip)، smoke: pid=4800 بقا + **no app crash in logcat**.
+- **Run های کلیدی مسیر رفع**:
+  - `48925735637` (c4301a4): وضعیت قبل — Lint ۴ خطا + امولاتور Timeout (شواهد ریشهٔ KVM در log).
+  - `48967984502` (3fe4e39): KVM رفع شد، امولاتور بوت و CMake هر ۳ ABI موفق؛ شکست‌های کامپایل تست کشف و رفع شد.
+  - `48971140369` (697ee01): runner قدیمی کشف شد (BUG-29).
+  - `48977519108` (80ac492): ۲۳/۲۳ instrumented پاس (۰ skip) — باگ پارسر WAV همان‌جا رفع شد؛ فقط خطای اسکریپت shell مانده بود.
+- **Artifacts (14 روز، Run نهایی)**:
+  - `ava-android-build-dafc35be…`: `app-debug.apk`، `app-release-unsigned.apk`، `app-release.aab`، گزارش Lint، XML نتایج Unit (۶۳ تست).
+  - `ava-emulator-evidence-dafc35be…`: XML androidTest (۲۳ تست)، Logcat کامل، اسکرین‌شات Dashboard.
 
 ## ۸. جمع‌بندی و وضعیت Merge
 
