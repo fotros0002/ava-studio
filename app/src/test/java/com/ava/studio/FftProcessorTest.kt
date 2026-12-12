@@ -33,9 +33,16 @@ class FftProcessorTest {
     }
 
     @Test
-    fun `peakLevel returns amplitude in 0..1`() {
-        val samples = ShortArray(100) { i -> if (i == 50) Short.MAX_VALUE else 0 }
+    fun `peakLevel returns amplitude between 0 and 1`() {
+        // -32768 maps to exactly 1.0 (abs value of the full negative scale).
+        val samples = ShortArray(100) { i -> if (i == 50) Short.MIN_VALUE else 0 }
         assertEquals(1f, FftProcessor.peakLevel(samples, samples.size), 1e-6f)
+        // 32767 maps to just under 1.0 (32767/32768).
+        val samples2 = ShortArray(100) { i -> if (i == 50) Short.MAX_VALUE else 0 }
+        assertTrue(
+            FftProcessor.peakLevel(samples2, samples2.size) > 0.999f &&
+                FftProcessor.peakLevel(samples2, samples2.size) <= 1f
+        )
         assertEquals(0f, FftProcessor.peakLevel(samples, 0))
     }
 

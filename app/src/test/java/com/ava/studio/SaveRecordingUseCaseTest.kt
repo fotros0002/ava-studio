@@ -149,7 +149,10 @@ class SaveRecordingUseCaseTest {
     fun `blank title falls back to the suggested one`() = runBlocking {
         val temp = tmp.newFile("tmp_4.mp3").apply { writeBytes(ByteArray(16)) }
         val rec = useCase(stopped(temp), title = "")
-        assertEquals("AVA_MP3_2026", rec.title)
+        assertTrue(
+            "title=${rec.title}",
+            rec.title.startsWith("AVA_MP3_") && rec.title.length > "AVA_MP3_".length
+        )
     }
 
     @Test

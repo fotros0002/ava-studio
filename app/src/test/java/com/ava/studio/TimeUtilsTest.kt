@@ -27,7 +27,7 @@ class TimeUtilsTest {
 
     @Test
     fun `formatHms of non-negative input is stable`() {
-        val result = TimeUtils.formatHms(maxOf(0, -1_500))
+        val result = TimeUtils.formatHms(maxOf(0L, -1_500L))
         assertEquals("00:00:00", result)
     }
 

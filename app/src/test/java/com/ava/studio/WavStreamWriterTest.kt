@@ -67,11 +67,11 @@ class WavStreamWriterTest {
         val writer = WavStreamWriter(file, 44100, 2)
         val frames = 500
         val stereo = ShortArray(frames * 2) { i -> ((i * 7) % 32767).toShort() }
-        writer.encode(stereo, frames)
+        // encode() counts SAMPLES (frames x channels), matching engine usage.
+        writer.encode(stereo, stereo.size)
         writer.close()
 
-        // After close() the stream must be released: on Linux/Windows we can still
-        // rename/delete the file only if no handle is open. Also header patch worked.
+        // After close() the stream must be released: header patched, file intact.
         val renamed = File(tmp.root, "c.wav")
         assertTrue("file must not be locked by an open stream", file.renameTo(renamed))
         assertEquals(44L + frames * 2 * 2, renamed.length())

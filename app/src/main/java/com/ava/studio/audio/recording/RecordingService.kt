@@ -87,7 +87,16 @@ class RecordingService : Service() {
         runCatching {
             // POST_NOTIFICATIONS is a runtime permission on Android 13+; the FGS
             // keeps running even if the user declined, we just skip the update.
-            if (com.ava.studio.core.permissions.Permissions.hasPostNotifications(this)) {
+            // The check is inlined here so lint's permission flow analysis sees it.
+            val notificationsGranted =
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        this, android.Manifest.permission.POST_NOTIFICATIONS
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                } else {
+                    true
+                }
+            if (notificationsGranted) {
                 notificationManager.notify(NOTIFICATION_ID, buildNotification(state))
             }
         }

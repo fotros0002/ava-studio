@@ -83,11 +83,11 @@ class LibraryOpsTest {
             rec("d40", "d", now - 40 * 86_400_000L)
         )
         assertEquals(
-            listOf("now", "d3", "d10"),
+            listOf("now", "d3"),
             LibraryOps.apply(items, LibraryState(filter = RecordingFilter.WEEK)).map { it.id }
         )
         assertEquals(
-            listOf("now", "d3", "d10", "d40"),
+            listOf("now", "d3", "d10"),
             LibraryOps.apply(items, LibraryState(filter = RecordingFilter.MONTH)).map { it.id }
         )
     }

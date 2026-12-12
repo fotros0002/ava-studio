@@ -135,7 +135,9 @@ class Mp3EncoderInstrumentedTest {
         encoder.close()
         val expectedApprox = 204800L * 192_000L / 8 / 48000
         val size = file.length()
-        assertTrue("size=$size expected~$expectedApprox", size in expectedApprox * 0.75..expectedApprox * 1.25)
+        val lower = (expectedApprox * 0.75).toLong()
+        val upper = (expectedApprox * 1.25).toLong()
+        assertTrue("size=$size expected~$expectedApprox", size in lower..upper)
         assertMp3FrameSync(file)
         file.delete()
     }

@@ -87,11 +87,14 @@ class EditorSegmentsTest {
     @Test
     fun `cut then split then cut keeps count consistent`() {
         val cut = EditorEngine.cutSegments(listOf(seg(0, 10000)), 2000, 4000)
-        assertEquals(2, cut.size)
+        assertEquals(listOf(seg(0, 2000), seg(4000, 10000)), cut)
         val (split, out) = EditorEngine.splitSegments(cut, 6000)
         assertTrue(split)
-        assertEquals(3, out.size)
+        assertEquals(listOf(seg(0, 2000), seg(4000, 6000), seg(6000, 10000)), out)
         val cutAgain = EditorEngine.cutSegments(out, 5000, 7000)
-        assertEquals(listOf(seg(0, 2000), seg(4000, 5000)), cutAgain)
+        assertEquals(
+            listOf(seg(0, 2000), seg(4000, 5000), seg(7000, 10000)),
+            cutAgain
+        )
     }
 }
