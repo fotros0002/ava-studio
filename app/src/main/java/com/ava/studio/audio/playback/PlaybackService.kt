@@ -12,6 +12,7 @@ import dagger.hilt.android.AndroidEntryPoint
  * Continues playing across screens; system notification media controls,
  * lock screen and headset controls are provided by Media3.
  */
+@OptIn(androidx.media3.common.util.UnstableApi::class)
 @AndroidEntryPoint
 class PlaybackService : MediaSessionService() {
 
