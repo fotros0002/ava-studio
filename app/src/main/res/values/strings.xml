@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">AVA Studio</string>
+    <string name="notif_channel_recording">ضبط صدا</string>
+    <string name="notif_channel_recording_desc">کنترل وضعیت ضبط و ادامه ضبط در پس‌زمینه</string>
+    <string name="notif_channel_playback">پخش صدا</string>
+    <string name="notif_channel_playback_desc">کنترل پخش فایل‌های صوتی</string>
+    <string name="notif_recording">در حال ضبط…</string>
+    <string name="notif_paused">ضبط متوقف شده</string>
+    <string name="notif_action_pause">مکث</string>
+    <string name="notif_action_resume">ادامه</string>
+    <string name="notif_action_stop">توقف</string>
+</resources>
