@@ -103,6 +103,53 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -al /dev/kvm
 
+      - name: Write emulator QA script
+        run: |
+          cat > emu-qa-script.sh <<'EOF'
+          #!/usr/bin/env bash
+          # Runs as a single file so multi-line logic survives the emulator
+          # runner's line-by-line script execution.
+          set -u
+          cd "$(dirname "$0")"
+
+          # 1) Real instrumented tests (engine, Room, native MP3, launch).
+          # Logcat is captured regardless of the gradle outcome so a crash
+          # inside the test APK is always diagnosable.
+          GRADLE_EXIT=0
+          ./gradlew --no-daemon :app:connectedDebugAndroidTest || GRADLE_EXIT=$?
+          adb logcat -d > app/build/emulator-logcat.txt || true
+          if [ "$GRADLE_EXIT" -ne 0 ]; then
+            echo "connectedDebugAndroidTest FAILED (exit $GRADLE_EXIT) — app crashes from logcat:"
+            grep -A 25 "FATAL EXCEPTION" app/build/emulator-logcat.txt | head -80 || true
+            exit 1
+          fi
+
+          # 2) Deterministic launch smoke (not monkey-based).
+          adb install -r app/build/outputs/apk/debug/app-debug.apk
+          adb shell am force-stop com.ava.studio || true
+          adb logcat -c
+          adb shell am start -W -n com.ava.studio/.MainActivity
+          sleep 8
+          PID=$(adb shell pidof com.ava.studio | tr -d '\r')
+          echo "App pid: $PID"
+          test -n "$PID" || { echo "PROCESS NOT RUNNING AFTER LAUNCH"; exit 1; }
+          sleep 5
+          PID2=$(adb shell pidof com.ava.studio | tr -d '\r')
+          test -n "$PID2" || { echo "PROCESS DIED WITHIN 5s"; exit 1; }
+
+          # 3) Keep evidence and hard-fail on any app crash in the log.
+          adb logcat -d > app/build/emulator-logcat.txt
+          adb shell screencap -p /sdcard/ava_dashboard.png || true
+          adb pull /sdcard/ava_dashboard.png app/build/ava_dashboard.png || true
+          if grep -E "FATAL EXCEPTION|AndroidRuntime: FATAL" app/build/emulator-logcat.txt | grep -q "com.ava.studio"; then
+            echo "CRASH DETECTED for com.ava.studio:"
+            grep -A 20 "FATAL EXCEPTION" app/build/emulator-logcat.txt | head -60
+            exit 1
+          fi
+          echo "Emulator smoke: launch + survival OK, no app crash in logcat."
+          EOF
+          chmod +x emu-qa-script.sh
+
       - name: Run on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -112,42 +159,7 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
           disable-animations: true
-          script: |
-            # 1) Real instrumented tests (engine, Room, native MP3, launch).
-            # Logcat is captured regardless of the gradle outcome so a crash
-            # inside the test APK is always diagnosable.
-            GRADLE_EXIT=0
-            ./gradlew --no-daemon :app:connectedDebugAndroidTest || GRADLE_EXIT=$?
-            adb logcat -d > app/build/emulator-logcat.txt || true
-            if [ "$GRADLE_EXIT" -ne 0 ]; then
-              echo "connectedDebugAndroidTest FAILED (exit $GRADLE_EXIT) — app crashes from logcat:"
-              grep -A 25 "FATAL EXCEPTION" app/build/emulator-logcat.txt | head -80 || true
-              exit 1
-            fi
-
-            # 2) Deterministic launch smoke (not monkey-based).
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell am force-stop com.ava.studio || true
-            adb logcat -c
-            adb shell am start -W -n com.ava.studio/.MainActivity
-            sleep 8
-            PID=$(adb shell pidof com.ava.studio | tr -d '\r')
-            echo "App pid: $PID"
-            test -n "$PID" || { echo "PROCESS NOT RUNNING AFTER LAUNCH"; exit 1; }
-            sleep 5
-            PID2=$(adb shell pidof com.ava.studio | tr -d '\r')
-            test -n "$PID2" || { echo "PROCESS DIED WITHIN 5s"; exit 1; }
-
-            # 3) Keep evidence and hard-fail on any app crash in the log.
-            adb logcat -d > app/build/emulator-logcat.txt
-            adb shell screencap -p /sdcard/ava_dashboard.png || true
-            adb pull /sdcard/ava_dashboard.png app/build/ava_dashboard.png || true
-            if grep -E "FATAL EXCEPTION|AndroidRuntime: FATAL" app/build/emulator-logcat.txt | grep -q "com.ava.studio"; then
-              echo "CRASH DETECTED for com.ava.studio:"
-              grep -A 20 "FATAL EXCEPTION" app/build/emulator-logcat.txt | head -60
-              exit 1
-            fi
-            echo "Emulator smoke: launch + survival OK, no app crash in logcat."
+          script: bash emu-qa-script.sh
 
       - name: Upload emulator evidence
         if: always()

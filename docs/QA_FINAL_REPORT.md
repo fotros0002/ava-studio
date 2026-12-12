@@ -34,16 +34,24 @@
 | 5 | Release APK (R8+shrink) | PASS* | `assembleRelease` بدون امضا (app-release-unsigned). |
 | 6 | Release AAB | PASS* | `bundleRelease` بدون امضا. |
 | 7 | Native Libraries (ABI) | PASS* | CMake هر ۳ ABI (`arm64-v8a`, `armeabi-v7a`, `x86_64`) را بیلد کرده (log CI) و گام جدید Workflow وجود `lib/<abi>/libava_mp3.so` را در APK تک‌به‌تک چک می‌کند. |
-| 8 | Instrumentation Tests | PASS* | ۶ کلاس / ~۲۰ تست: Launch، Room CRUD/FK/CASCADE، LAME native (mono/stereo/128-320/streaming + sync + decode مستقل با MediaExtractor)، WAV/MP3 decode round-trip، ضبط واقعی، پخش واقعی. |
+| 8 | Instrumentation Tests | PASS | **۲۳/۲۳ موفق، ۰ skip** (run `48977519108` روی امولاتور API 35): Launch، Room CRUD/FK/CASCADE، LAME native (mono/stereo/128-320/streaming + sync + decode مستقل با MediaExtractor)، WAV/MP3 decode round-trip، ضبط واقعی، پخش واقعی. |
 | 9 | Emulator Install | PASS* | نصب APK روی API 35 x86_64 (امولاتور با KVM سالم). |
 | 10 | Emulator Launch | PASS* | `am start -W` + بقا فرایند پس از ۵ ثانیه + اسکن Logcat برای FATAL (gate سخت). |
 | 11 | UI Tests (Compose تعاملی) | NOT RUN | تست تعامل عمیق Compose (کلیک/ناوبری/اسکرین‌شات همهٔ صفحات) نوشته نشد؛ فقط smoke سطح Activity اجرا می‌شود. به‌عنوان کار باقی‌مانده ثبت شده است. |
 | 12 | Database / Migration | PASS / N-A | CRUD + قرارداد FK + CASCADE روی Room واقعی PASS؛ **Migration: NOT APPLICABLE** — DB نسخهٔ ۱ است و هیچ Migration ای وجود ندارد. |
-| 13 | Recording | PASS* (امولاتور) | ضبط واقعی با مجوز داده‌شده: شروع/مکث/ادامه/توقف، فایل MP3 معتبر (frame-sync)، duration منطقی؛ اگر ورودی صدا در ایمیج نباشد، تست با Assume **SKIP** می‌شود (هرگز PASS جعلی نمی‌گیرد). |
-| 14 | Playback | PASS* (امولاتور) | پخش واقعی MediaPlayer از فایل تولیدی: isPlaying، پیش‌روی position، duration؛ بدون خروجی صدا → SKIP صادقانه. |
+| 13 | Recording | PASS (امولاتور) | تست ضبط واقعی روی میکروفون مجازی امولاتور **پاس شد (0 skip)**: شروع/مکث/ادامه/توقف، فایل MP3 معتبر (frame-sync)، duration منطقی؛ اگر ایمیجی ورودی صدا نداشته باشد با Assume SKIP صادقانه می‌شود، نه PASS جعلی. |
+| 14 | Playback | PASS (امولاتور) | پخش واقعی MediaPlayer از فایل تولیدی **پاس شد (0 skip)**: isPlaying، پیش‌روی position، duration؛ بدون خروجی صدا → SKIP صادقانه. |
 | 15 | Physical Device | NOT RUN | هیچ دستگاه فیزیکی در محیط در دسترس نبود؛ تست‌های بلوتوث/OEM/خاموش‌شدن‌صفحه/میکروفون واقعی اجرا نشدند و **هرگز با نتایج امولاتور جایگزین نشده‌اند**. |
 
-\* ستاره = تأیید نهایی وابسته به Run جاری CI روی `ff53464`؛ نتیجهٔ قطعی پس از اتمام همان Run در همین گزارش قفل می‌شود. اگر Run شکست بخورد وضعیت‌ها FAIL ثبت خواهند شد.
+\* ستاره = تأیید وابسته به Run جاری CI؛ بقیهٔ ردیف‌ها بر اساس اجرای واقعی ثبت شده‌اند.
+
+### باگ کشف‌شده توسط تست‌ها در طول QA (حلقهٔ رفع همگام)
+
+| ID | شرح | کشف | رفع | رگرسیون |
+| --- | --- | --- | --- | --- |
+| BUG-28 | پارسر WAVِ بازنویسی‌شده بعد از خواندن fmt دوباره chunkSize می‌پرید و از سرِ chunk داده رد می‌شد → «Invalid WAV file: no data chunk» (نقض import/ویرایش برای همهٔ WAVها) | اولین اجرای واقعی تست instrumented روی امولاتور | `parseWavHeader` خالص با مختصات مطلق chunk | `WavHeaderParserTest` (۵ تست JVM: آفست دقیق، zero-length، فایل خراب، فایل بدون data) |
+| BUG-29 | `connectedDebugAndroidTest` با runner قدیمی `android.test.InstrumentationTestRunner` اجرا می‌شد («Starting 0 tests» + Process crashed) — `testInstrumentationRunner` در defaultConfig تنظیم نشده بود | CI run `48971140369` | `testInstrumentationRunner = androidx.test.runner.AndroidJUnitRunner` | خودِ مجموعهٔ تست اکنون ۲۳ تست را کشف و اجرا می‌کند |
+| BUG-30 | متدهای `@Test` با انتهای `runBlocking` که `delete()` (Boolean) برمی‌گرداند → `initializationError` (JUnit4 متد void می‌خواهد) | CI runs `48972233286` و `48973783836` | تبدیل به `assertTrue(delete())` | کامپایل + اجرا سبز |
 
 ## ۳. فهرست باگ‌ها و رفع‌ها
 
