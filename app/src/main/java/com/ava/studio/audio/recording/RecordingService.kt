@@ -41,6 +41,12 @@ class RecordingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
+                // A microphone foreground service cannot be started without
+                // the runtime RECORD_AUDIO permission (Android 14+).
+                if (!com.ava.studio.core.permissions.Permissions.hasRecordAudio(this)) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
                 startInForeground()
                 observeJob?.cancel()
                 observeJob = serviceScope.launch {
