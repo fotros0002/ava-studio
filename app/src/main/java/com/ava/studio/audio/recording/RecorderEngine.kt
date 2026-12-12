@@ -121,7 +121,12 @@ class RecorderEngine @Inject constructor(
         _liveSizeBytes.value = 0
 
         if (!prepareAudioRecord()) return false
-        if (!prepareEncoder()) return false
+        if (!prepareEncoder()) {
+            // Encoder failed: do not leak the prepared AudioRecord.
+            runCatching { audioRecord?.release() }
+            audioRecord = null
+            return false
+        }
 
         audioRecord?.startRecording()
         acquireWakeLock()
@@ -147,17 +152,26 @@ class RecorderEngine @Inject constructor(
             _error.value = "پیکربندی ضبط در این دستگاه پشتیبانی نمی‌شود"
             return false
         }
-        val record = AudioRecord.Builder()
-            .setAudioSource(settings.micSource.source)
-            .setAudioFormat(
-                android.media.AudioFormat.Builder()
-                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRateHz)
-                    .setChannelMask(channelConfig)
-                    .build()
-            )
-            .setBufferSizeInBytes(minBuffer * 4)
-            .build()
+        if (!Permissions.hasRecordAudio(context)) {
+            _error.value = "برای ضبط، اجازه دسترسی به میکروفون لازم است"
+            return false
+        }
+        val record = try {
+            AudioRecord.Builder()
+                .setAudioSource(settings.micSource.source)
+                .setAudioFormat(
+                    android.media.AudioFormat.Builder()
+                        .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRateHz)
+                        .setChannelMask(channelConfig)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBuffer * 4)
+                .build()
+        } catch (_: SecurityException) {
+            _error.value = "اجازه دسترسی به میکروفون صادر نشده است"
+            return false
+        }
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
             _error.value = "میکروفون در دسترس نیست (احتمالاً در حال استفاده توسط برنامه دیگر است)"
@@ -291,11 +305,17 @@ class RecorderEngine @Inject constructor(
         paused = false
         workerThread?.join(2500)
         workerThread = null
-        releaseResources(deleteTemp = false)
+        val encoderClosedCleanly = releaseResources(deleteTemp = false)
 
         val file = tempFile
         tempFile = null
         if (file == null || !file.exists() || file.length() == 0L) {
+            _state.value = RecordingState.Idle
+            return null
+        }
+        if (!encoderClosedCleanly || _error.value != null) {
+            // The output file could not be finalized; never hand out a broken file.
+            runCatching { file.delete() }
             _state.value = RecordingState.Idle
             return null
         }
@@ -348,16 +368,23 @@ class RecorderEngine @Inject constructor(
         _error.value = null
     }
 
-    private fun releaseResources(deleteTemp: Boolean) {
+    private fun releaseResources(deleteTemp: Boolean): Boolean {
         val enc = encoder
         encoder = null
+        var encoderOk = true
         try {
             when (enc) {
                 is StreamingMp3Encoder -> enc.close()
                 is WavStreamWriter -> enc.close()
                 is AacStreamEncoder -> enc.close()
+                null -> { }
             }
-        } catch (_: Throwable) { }
+        } catch (t: Throwable) {
+            encoderOk = false
+            if (_error.value == null) {
+                _error.value = "پایان‌دادن فایل صوتی ناموفق بود: ${t.message}"
+            }
+        }
         runCatching { audioRecord?.stop() }
         runCatching { audioRecord?.release() }
         audioRecord = null
@@ -367,6 +394,7 @@ class RecorderEngine @Inject constructor(
             tempFile?.delete()
             tempFile = null
         }
+        return encoderOk
     }
 
     private fun acquireWakeLock() {
@@ -385,8 +413,12 @@ class RecorderEngine @Inject constructor(
     private fun createNoiseSuppressor() {
         if (!settings.noiseReduction) return
         val record = audioRecord ?: return
-        if (NoiseSuppressor.isAvailable()) {
-            noiseSuppressor = NoiseSuppressor.create(record.audioSessionId)?.also { it.enabled = true }
+        // Hardware effect creation can throw on some devices; it must never
+        // crash the recording session.
+        runCatching {
+            if (NoiseSuppressor.isAvailable()) {
+                noiseSuppressor = NoiseSuppressor.create(record.audioSessionId)?.also { it.enabled = true }
+            }
         }
     }
 

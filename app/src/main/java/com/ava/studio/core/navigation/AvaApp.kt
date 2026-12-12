@@ -62,11 +62,19 @@ enum class TopLevelDest(
 private val topLevelRoutes = TopLevelDest.entries.map { it.route }.toSet()
 private const val EDITOR_ROUTE = "editor?rid={rid}"
 
+/**
+ * QA fix: the editor destination is registered with an optional query argument
+ * ("editor?rid={rid}"), so the raw route never equals the tab's "editor".
+ * Route identity is therefore compared ignoring query placeholders; the bottom
+ * bar also stays visible on the editor screen.
+ */
+private fun baseRoute(route: String?): String? = route?.substringBefore('?')
+
 @Composable
 fun AvaApp() {
     val navController = rememberNavControllerSafely()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route
+    val currentRoute = baseRoute(backStackEntry?.destination?.route)
 
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp

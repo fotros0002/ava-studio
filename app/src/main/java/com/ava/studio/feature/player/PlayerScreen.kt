@@ -76,6 +76,22 @@ fun PlayerScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     var showSpeedSheet by remember { mutableStateOf(false) }
 
+    ui.error?.let { message ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = viewModel::dismissError,
+            containerColor = colors.panel,
+            titleContentColor = colors.text,
+            textContentColor = colors.muted,
+            title = { Text("خطای پخش", color = colors.text) },
+            text = { Text(message) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = viewModel::dismissError) {
+                    Text("متوجه شدم", color = colors.blue)
+                }
+            }
+        )
+    }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)

@@ -93,6 +93,7 @@ fun RecordingsScreen(
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val pendingExport by viewModel.pendingExport.collectAsStateWithLifecycle()
 
     var showSearch by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -112,6 +113,18 @@ fun RecordingsScreen(
     val exportAllLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri -> uri?.let(viewModel::exportAll) }
+
+    // Opening the single-file export picker when a recording is queued for export.
+    // Previously this launcher was never launched: the "خروجی گرفتن" action did nothing.
+    // The nonce is keyed so repeated taps on the same recording re-open the picker.
+    val exportNonce by viewModel.exportNonce.collectAsStateWithLifecycle()
+    LaunchedEffect(exportNonce) {
+        if (exportNonce > 0) {
+            pendingExport?.let { rec ->
+                exportLauncher.launch("${rec.title}.${rec.format.extension}")
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.shareIntent.collect { intent ->
