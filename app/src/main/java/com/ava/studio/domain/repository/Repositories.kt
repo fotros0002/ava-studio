@@ -1,0 +1,42 @@
+package com.ava.studio.domain.repository
+
+import com.ava.studio.domain.model.AudioFormat
+import com.ava.studio.domain.model.Bookmark
+import com.ava.studio.domain.model.RecordSettings
+import com.ava.studio.domain.model.Recording
+import com.ava.studio.domain.model.ThemeMode
+import kotlinx.coroutines.flow.Flow
+
+/** Contract for the recordings archive (Room-backed). */
+interface RecordingRepository {
+    fun observeRecordings(): Flow<List<Recording>>
+    suspend fun getRecording(id: String): Recording?
+    suspend fun insert(recording: Recording)
+    suspend fun update(recording: Recording)
+    suspend fun deleteAll(ids: List<String>)
+    suspend fun rename(id: String, title: String)
+    suspend fun updateDescription(id: String, description: String)
+    suspend fun setFavorite(id: String, favorite: Boolean)
+
+    fun observeBookmarks(recordingId: String): Flow<List<Bookmark>>
+    suspend fun addBookmark(bookmark: Bookmark)
+    suspend fun updateBookmark(bookmark: Bookmark)
+    suspend fun deleteBookmark(bookmarkId: String)
+    suspend fun bookmarksOf(recordingId: String): List<Bookmark>
+}
+
+/** Contract for persisted user settings (DataStore-backed). */
+interface SettingsRepository {
+    val recordSettings: Flow<RecordSettings>
+    val themeMode: Flow<ThemeMode>
+    val defaultFormat: Flow<AudioFormat>
+    val fontScale: Flow<Float>
+    suspend fun setThemeMode(mode: ThemeMode)
+    suspend fun setFormat(format: AudioFormat)
+    suspend fun setBitrate(kbps: Int)
+    suspend fun setSampleRate(hz: Int)
+    suspend fun setMicSource(sourceOrdinal: Int)
+    suspend fun setNoiseReduction(enabled: Boolean)
+    suspend fun setStereo(enabled: Boolean)
+    suspend fun setFontScale(scale: Float)
+}
