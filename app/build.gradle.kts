@@ -26,6 +26,11 @@ android {
                 arguments += listOf("-DANDROID_STL=c++_shared")
             }
         }
+
+        // Required for androidx.test — without it AGP falls back to the legacy
+        // android.test.InstrumentationTestRunner, which discovers no JUnit4
+        // tests and the instrumentation process crashes (CI: "Starting 0 tests").
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     externalNativeBuild {

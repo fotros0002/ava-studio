@@ -113,8 +113,17 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
           disable-animations: true
           script: |
-            # 1) Real instrumented tests (unit-level engine, Room, native MP3, launch).
-            ./gradlew --no-daemon :app:connectedDebugAndroidTest
+            # 1) Real instrumented tests (engine, Room, native MP3, launch).
+            # Logcat is captured regardless of the gradle outcome so a crash
+            # inside the test APK is always diagnosable.
+            GRADLE_EXIT=0
+            ./gradlew --no-daemon :app:connectedDebugAndroidTest || GRADLE_EXIT=$?
+            adb logcat -d > app/build/emulator-logcat.txt || true
+            if [ "$GRADLE_EXIT" -ne 0 ]; then
+              echo "connectedDebugAndroidTest FAILED (exit $GRADLE_EXIT) — app crashes from logcat:"
+              grep -A 25 "FATAL EXCEPTION" app/build/emulator-logcat.txt | head -80 || true
+              exit 1
+            fi
 
             # 2) Deterministic launch smoke (not monkey-based).
             adb install -r app/build/outputs/apk/debug/app-debug.apk
