@@ -98,44 +98,19 @@ class PlayerViewModel @Inject constructor(
                 controller = c
                 c.addListener(playerListener)
                 loadedIds = null
+                // PLAY-02 fix: sync the playlist the moment the controller is
+                // connected — previously a list emitted before this point was
+                // skipped forever and the player stayed empty (silent playback).
+                syncPlaylistIfNeeded()
                 refreshUi()
             } catch (_: Exception) {
                 _ui.value = _ui.value.copy(ready = false)
             }
         }
 
-        // Playlist synchronization
+        // Playlist synchronization on every archive change
         viewModelScope.launch(Dispatchers.Main) {
-            recordings.collect { list ->
-                val c = controller ?: return@collect
-                val ids = list.map { it.id }
-                if (ids != loadedIds && list.isNotEmpty()) {
-                    loadedIds = ids
-                    // QA fix: keep the currently playing item when the archive
-                    // changes (e.g. one file deleted) instead of jumping back to
-                    // the first item and interrupting playback.
-                    val currentId = c.currentMediaItem?.mediaId
-                    val currentIndex = ids.indexOf(currentId)
-                    val resumePosition = c.currentPosition.coerceAtLeast(0)
-                    val startIndex = if (currentIndex >= 0) currentIndex
-                    else list.indexOfFirst { it.id == targetId }.takeIf { it >= 0 } ?: 0
-                    val mediaItems = list.map { rec ->
-                        MediaItem.Builder()
-                            .setUri(android.net.Uri.fromFile(File(rec.filePath)))
-                            .setMediaId(rec.id)
-                            .setMediaMetadata(
-                                MediaMetadata.Builder()
-                                    .setTitle(rec.title)
-                                    .setArtist("AVA Studio")
-                                    .build()
-                            )
-                            .build()
-                    }
-                    c.setMediaItems(mediaItems, startIndex, if (currentIndex >= 0) resumePosition else 0)
-                    c.prepare()
-                    refreshUi()
-                }
-            }
+            recordings.collect { syncPlaylistIfNeeded() }
         }
 
         // Position ticker
@@ -143,6 +118,55 @@ class PlayerViewModel @Inject constructor(
             while (true) {
                 refreshUi()
                 delay(300)
+            }
+        }
+    }
+
+    /**
+     * PLAY-02 fix: the single playlist-sync entry point, safe to call from both
+     * the controller-connected path and the recordings collector. Decisions are
+     * delegated to the pure [PlaylistSync] planner (unit-tested race scenarios).
+     */
+    private fun syncPlaylistIfNeeded() {
+        val c = controller ?: return
+        val list = recordings.value
+        val plan = PlaylistSync.plan(
+            controllerReady = true,
+            loadedIds = loadedIds,
+            listIds = list.map { it.id },
+            currentId = c.currentMediaItem?.mediaId,
+            targetId = targetId
+        )
+        when (plan.action) {
+            PlaylistSync.Action.NONE -> return
+            PlaylistSync.Action.CLEAR -> {
+                loadedIds = emptyList()
+                c.stop()
+                c.clearMediaItems()
+                refreshUi()
+            }
+            PlaylistSync.Action.SET_ITEMS -> {
+                loadedIds = list.map { it.id }
+                val resumePosition = c.currentPosition.coerceAtLeast(0)
+                val mediaItems = list.map { rec ->
+                    MediaItem.Builder()
+                        .setUri(android.net.Uri.fromFile(File(rec.filePath)))
+                        .setMediaId(rec.id)
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(rec.title)
+                                .setArtist("AVA Studio")
+                                .build()
+                        )
+                        .build()
+                }
+                c.setMediaItems(
+                    mediaItems,
+                    plan.startIndex.coerceIn(0, list.size - 1),
+                    if (plan.keepCurrent) resumePosition else 0
+                )
+                c.prepare()
+                refreshUi()
             }
         }
     }
