@@ -79,7 +79,9 @@ class RecorderEngineInstrumentedTest {
         // duration ~1.8s recorded (pause excluded): allow generous emulator slack
         assertTrue("duration=${stopped.durationMs}", stopped.durationMs in 1200..4000)
 
-        file.delete()
+        // delete() returns Boolean; JUnit4 test methods must be void, and we want
+        // to assert the cleanup actually happened.
+        assertTrue("temp output cleaned up", file.delete())
     }
 
     @Test

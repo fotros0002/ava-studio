@@ -55,8 +55,9 @@ class AudioDecoderInstrumentedTest {
             "pcm size=${decoded.pcmFile.length()}",
             decoded.pcmFile.length() in (expectedPcmBytes * 0.98).toLong()..(expectedPcmBytes * 1.02).toLong()
         )
-        decoded.pcmFile.delete()
-        wav.delete()
+        // JUnit4 test methods must return void — assert the cleanup too.
+        assertTrue(decoded.pcmFile.delete())
+        assertTrue(wav.delete())
     }
 
     @Test
@@ -78,8 +79,8 @@ class AudioDecoderInstrumentedTest {
         assertEquals(48000, decoded.sampleRate)
         assertEquals(1, decoded.channels)
         assertEquals("duration", 1000.0, decoded.durationMs.toDouble(), 60.0)
-        decoded.pcmFile.delete()
-        mp3.delete()
+        assertTrue(decoded.pcmFile.delete())
+        assertTrue(mp3.delete())
     }
 
     @Test
