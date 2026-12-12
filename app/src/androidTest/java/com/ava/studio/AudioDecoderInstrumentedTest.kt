@@ -95,7 +95,7 @@ class AudioDecoderInstrumentedTest {
             failed = true
         }
         assertTrue("corrupt input must raise a catchable error", failed)
-        junk.delete()
+        assertTrue(junk.delete())
     }
 
     @Test
@@ -110,6 +110,6 @@ class AudioDecoderInstrumentedTest {
             failed = true
         }
         assertTrue(failed)
-        bad.delete()
+        assertTrue(bad.delete())
     }
 }
