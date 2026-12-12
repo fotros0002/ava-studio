@@ -73,14 +73,16 @@ class RecordStateMachineTest {
     }
 
     @Test
-    fun stopTransitionsToStopping_thenCancelFinishesToIdle() {
+    fun stopTransitionsToStopping_thenFinalizeReturnsToIdle() {
         assertEquals(
             RecordingState.Stopping(500),
             RecordStateMachineTestHelper.apply(RecordingState.Recording(500), Command.STOP)
         )
+        // The only legal way out of STOPPING is the finalize step (file written
+        // or discarded) — exactly what the engine does after closing encoders.
         assertEquals(
             RecordingState.Idle,
-            RecordStateMachineTestHelper.apply(RecordingState.Stopping(500), Command.CANCEL)
+            RecordStateMachineTestHelper.apply(RecordingState.Stopping(500), Command.FINALIZE)
         )
     }
 
@@ -127,7 +129,7 @@ class RecordStateMachineTest {
         s = RecordStateMachineTestHelper.apply(s, Command.PAUSE, 700)!! // PAUSED
         s = RecordStateMachineTestHelper.apply(s, Command.RESUME, 700)!! // RECORDING
         s = RecordStateMachineTestHelper.apply(s, Command.STOP, 1200)!! // STOPPING
-        assertEquals(RecordingState.Idle, RecordStateMachineTestHelper.apply(s, Command.CANCEL)!!)
+        assertEquals(RecordingState.Idle, RecordStateMachineTestHelper.apply(s, Command.FINALIZE)!!)
     }
 
     // ---- helpers predicates ----

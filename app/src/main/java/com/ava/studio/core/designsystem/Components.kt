@@ -344,9 +344,11 @@ fun RecorderControls(
         Spacer(Modifier.width(18.dp))
 
         // PRIMARY: start <-> stop — one button, zero ambiguity.
+        val stopping = state is com.ava.studio.domain.model.RecordingState.Stopping
         val primaryContainer = when {
             recording -> colors.red
             paused -> colors.gold
+            stopping -> colors.gold
             else -> colors.blue
         }
         androidx.compose.foundation.layout.Box(
@@ -360,10 +362,13 @@ fun RecorderControls(
                 enabled = !busy
             ) {
                 Icon(
-                    imageVector = if (active) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                    imageVector = if (active || stopping) Icons.Rounded.Stop else Icons.Rounded.Mic,
                     contentDescription = when {
                         recording -> "توقف ضبط و ذخیره"
                         paused -> "پایان ضبط و ذخیره"
+                        // While finalizing the machine is in STOPPING: the button
+                        // keeps its stop identity but is locked (busy).
+                        stopping -> "توقف ضبط و ذخیره"
                         else -> "شروع ضبط"
                     },
                     tint = Color.White,

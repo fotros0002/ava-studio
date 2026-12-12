@@ -18,7 +18,7 @@ package com.ava.studio.domain.model
 object RecordStateMachine {
 
     /** Commands the UI/engine can issue against the machine. */
-    enum class Command { START, PREPARE_OK, PREPARE_FAIL, PAUSE, RESUME, STOP, CANCEL, FATAL_ERROR }
+    enum class Command { START, PREPARE_OK, PREPARE_FAIL, PAUSE, RESUME, STOP, CANCEL, FINALIZE, FATAL_ERROR }
 
     /** The single source of truth for "which command is legal from which state". */
     fun isLegal(state: RecordingState, command: Command): Boolean = when (command) {
@@ -34,6 +34,9 @@ object RecordStateMachine {
         // so during PREPARING the UI locks cancel too, and the command is a
         // safe no-op here.
         Command.CANCEL -> state is RecordingState.Recording || state is RecordingState.Paused
+        // FINALIZE closes the STOPPING step once the file is written (or
+        // discarded) — the only legal way out of STOPPING.
+        Command.FINALIZE -> state is RecordingState.Stopping
         Command.FATAL_ERROR -> state is RecordingState.Recording || state is RecordingState.Paused
     }
 
@@ -50,7 +53,8 @@ object RecordStateMachine {
             Command.PAUSE -> RecordingState.Paused(elapsedMs)
             Command.RESUME -> RecordingState.Recording(elapsedMs)
             Command.STOP -> RecordingState.Stopping(elapsedMs)
-            Command.CANCEL -> RecordingState.Idle
+            Command.CANCEL -> RecordingState.Stopping(elapsedMs)
+            Command.FINALIZE -> RecordingState.Idle
             Command.FATAL_ERROR -> RecordingState.Idle
         }
     }
