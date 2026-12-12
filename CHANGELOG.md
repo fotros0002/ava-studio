@@ -1,5 +1,34 @@
 # CHANGELOG
 
+## 1.1.0-qa — 2026-12-13 (branch `qa/full-ux-functional-20261212`, not yet released)
+
+### Fixed (crisis round — full UX/functional audit)
+- **Recorder stop ambiguity (BUG-UX-01, P1):** the primary record button and the
+  orb now start AND stop the recording (tap once = record, tap the same button
+  again = stop & save). Pause/resume moved to a dedicated secondary control.
+  No more hidden stop button.
+- **Silent playback (BUG-PLAY-02, P1):** the player playlist now always loads
+  when the MediaController connects, even if the archive list arrived earlier
+  (root cause of "pressing play does nothing").
+- **Stop double-tap race (BUG-ENG-03, P1):** new STOPPING state + pure
+  transition table (`RecordStateMachine`) make stop/cancel reentrancy-safe.
+- **Start on the main thread (BUG-ENG-04, P2):** engine start moved off the UI
+  thread with a real PREPARING state, spinner and Persian status text.
+- **FGS notification (BUG-SVC-05, P2):** explicit preparing/stopping titles.
+
+### Added
+- `RecordStateMachine` (pure, JVM-tested) and `PlaylistSync` (pure decision
+  table, JVM-tested).
+- 9 Compose click tests on the redesigned controls
+  (`RecorderControlsTest`).
+- 5 real-engine stop-flow tests on the emulator, incl. a 10-take loop
+  (`RecorderStopFlowInstrumentedTest`).
+- Full save→archive→real-playback chain tests for MP3/WAV/M4A
+  (`SavedFilePlaybackChainInstrumentedTest`).
+- docs/: UX_AUDIT_REPORT, FUNCTIONAL_QA_REPORT, BUG_REGISTER, E2E_TEST_REPORT,
+  DEVICE_TEST_REPORT, RELEASE_READINESS, SCREENSHOTS/VIDEO_EVIDENCE honesty
+  notes.
+
 ## 1.0.0 — 2026-12-12
 
 First complete Native Android release of AVA Studio.
