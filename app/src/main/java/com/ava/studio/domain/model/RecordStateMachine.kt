@@ -28,7 +28,12 @@ object RecordStateMachine {
         Command.PAUSE -> state is RecordingState.Recording
         Command.RESUME -> state is RecordingState.Paused
         Command.STOP -> state is RecordingState.Recording || state is RecordingState.Paused
-        Command.CANCEL -> state !is RecordingState.Stopping && state !is RecordingState.Idle
+        // CANCEL is legal only while a session is live. Cancelling during
+        // PREPARING would race the in-flight start() (which runs off the main
+        // thread) and could leave a session running after the user cancelled —
+        // so during PREPARING the UI locks cancel too, and the command is a
+        // safe no-op here.
+        Command.CANCEL -> state is RecordingState.Recording || state is RecordingState.Paused
         Command.FATAL_ERROR -> state is RecordingState.Recording || state is RecordingState.Paused
     }
 

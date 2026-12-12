@@ -175,7 +175,7 @@ object LibraryOps {
  *
  * Full state machine (see RecordStateMachine for the transition table):
  * IDLE -> PREPARING -> RECORDING <-> PAUSED -> STOPPING -> IDLE (+ lastStopped payload)
- * Any state can go to IDLE via cancel() or a fatal engine error.
+ * RECORDING/PAUSED also go to IDLE via cancel() or a fatal engine error.
  */
 sealed interface RecordingState {
     data object Idle : RecordingState

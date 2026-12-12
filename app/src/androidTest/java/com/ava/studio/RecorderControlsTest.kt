@@ -42,15 +42,17 @@ class RecorderControlsTest {
         onBookmark: () -> Unit = {}
     ) {
         composeRule.setContent {
-            RecorderControls(
-                state = state,
-                hasBookmarks = false,
-                onStart = onStart,
-                onPause = onPause,
-                onResume = onResume,
-                onStop = onStop,
-                onBookmark = onBookmark
-            )
+            androidx.compose.material3.MaterialTheme {
+                RecorderControls(
+                    state = state,
+                    hasBookmarks = false,
+                    onStart = onStart,
+                    onPause = onPause,
+                    onResume = onResume,
+                    onStop = onStop,
+                    onBookmark = onBookmark
+                )
+            }
         }
     }
 

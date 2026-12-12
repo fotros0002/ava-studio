@@ -13,6 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -319,7 +325,7 @@ fun RecorderControls(
     ) {
         // Bookmark marker (secondary)
         CircleIconButton(
-            icon = androidx.compose.material.icons.Icons.Rounded.Flag,
+            icon = Icons.Rounded.Flag,
             contentDescription = "ثبت نشانک",
             enabled = active,
             tint = if (hasBookmarks) colors.cyan else colors.text
@@ -329,9 +335,7 @@ fun RecorderControls(
 
         // Pause / resume (dedicated secondary control)
         CircleIconButton(
-            icon = if (paused)
-                androidx.compose.material.icons.Icons.Rounded.PlayArrow
-            else androidx.compose.material.icons.Icons.Rounded.Pause,
+            icon = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
             contentDescription = if (paused) "ادامه ضبط" else "مکث",
             enabled = active,
             tint = if (active) colors.gold else colors.muted
@@ -356,9 +360,7 @@ fun RecorderControls(
                 enabled = !busy
             ) {
                 Icon(
-                    imageVector = if (active)
-                        androidx.compose.material.icons.Icons.Rounded.Stop
-                    else androidx.compose.material.icons.Icons.Rounded.Mic,
+                    imageVector = if (active) Icons.Rounded.Stop else Icons.Rounded.Mic,
                     contentDescription = when {
                         recording -> "توقف ضبط و ذخیره"
                         paused -> "پایان ضبط و ذخیره"

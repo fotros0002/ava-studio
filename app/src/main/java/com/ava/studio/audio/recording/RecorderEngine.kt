@@ -381,12 +381,12 @@ class RecorderEngine @Inject constructor(
         if (!RecordStateMachine.isLegal(current, RecordStateMachine.Command.CANCEL)) return
         running = false
         paused = false
-        if (current !is RecordingState.Preparing) {
-            _state.value = RecordingState.Stopping(
-                (current as? RecordingState.Recording)?.elapsedMs
-                    ?: (current as? RecordingState.Paused)?.elapsedMs ?: 0L
-            )
-        }
+        // Guard guarantees Recording|Paused here, so entering STOPPING first
+        // keeps a concurrent cancel()/stop() a safe no-op.
+        _state.value = RecordingState.Stopping(
+            (current as? RecordingState.Recording)?.elapsedMs
+                ?: (current as? RecordingState.Paused)?.elapsedMs ?: 0L
+        )
         workerThread?.join(2500)
         workerThread = null
         releaseResources(deleteTemp = true)

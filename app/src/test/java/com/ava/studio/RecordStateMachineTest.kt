@@ -85,9 +85,11 @@ class RecordStateMachineTest {
     }
 
     @Test
-    fun cancelIsLegalInEveryStateExceptStoppingAndIdle() {
-        assertTrue(RecordStateMachineTestHelper.legal(RecordingState.Idle, Command.CANCEL).not())
-        assertTrue(RecordStateMachineTestHelper.legal(RecordingState.Preparing, Command.CANCEL))
+    fun cancelIsLegalOnlyWhileRecordingOrPaused() {
+        assertFalse(RecordStateMachineTestHelper.legal(RecordingState.Idle, Command.CANCEL))
+        // Cancelling during PREPARING would race the in-flight start(); the UI
+        // locks it and the machine rejects it (safe no-op).
+        assertFalse(RecordStateMachineTestHelper.legal(RecordingState.Preparing, Command.CANCEL))
         assertTrue(RecordStateMachineTestHelper.legal(RecordingState.Recording(0), Command.CANCEL))
         assertTrue(RecordStateMachineTestHelper.legal(RecordingState.Paused(0), Command.CANCEL))
         assertFalse(RecordStateMachineTestHelper.legal(RecordingState.Stopping(0), Command.CANCEL))
