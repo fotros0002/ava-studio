@@ -73,6 +73,7 @@ fun RecorderPanel(
     large: Boolean = false
 ) {
     val colors = avaColors()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val level by viewModel.level.collectAsStateWithLifecycle()
     val bands by viewModel.bands.collectAsStateWithLifecycle()
@@ -91,6 +92,14 @@ fun RecorderPanel(
     ) { grants ->
         if (grants[Manifest.permission.RECORD_AUDIO] == true) {
             viewModel.startRecording()
+        } else {
+            // QA fix: a silent denial left the user tapping a dead button with
+            // no feedback whatsoever.
+            android.widget.Toast.makeText(
+                context,
+                "برای ضبط صدا، اجازهٔ دسترسی به میکروفون لازم است",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
         }
     }
 

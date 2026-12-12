@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ava.studio.audio.processing.AudioDecoder
 import com.ava.studio.data.files.AudioFileManager
+import com.ava.studio.domain.model.LibraryOps
 import com.ava.studio.domain.model.LibraryState
 import com.ava.studio.domain.model.Recording
 import com.ava.studio.domain.model.RecordingFilter
@@ -61,34 +62,13 @@ class RecordingsViewModel @Inject constructor(
     private val _pendingExportTitle = MutableStateFlow<Recording?>(null)
     val pendingExport: StateFlow<Recording?> = _pendingExportTitle.asStateFlow()
 
+    private val _exportNonce = MutableStateFlow(0L)
+    val exportNonce: StateFlow<Long> = _exportNonce.asStateFlow()
+
     fun applyLibraryState(list: List<Recording>, state: LibraryState): List<Recording> {
-        val now = System.currentTimeMillis()
-        val startOfDay = now / 86400000L * 86400000L
-        var result = list.filter { rec ->
-            val q = state.query.trim()
-            val matchesQuery = q.isEmpty() ||
-                rec.title.contains(q, ignoreCase = true) ||
-                rec.description.contains(q, ignoreCase = true)
-            val matchesFilter = when (state.filter) {
-                RecordingFilter.ALL -> true
-                RecordingFilter.TODAY -> rec.createdAt >= startOfDay
-                RecordingFilter.WEEK -> rec.createdAt >= now - 7 * 86400000L
-                RecordingFilter.MONTH -> rec.createdAt >= now - 30L * 86400000L
-                RecordingFilter.BOOKMARKED -> rec.bookmarks.isNotEmpty()
-                RecordingFilter.RECORDED -> rec.sourceType == SourceType.RECORDED
-                RecordingFilter.IMPORTED -> rec.sourceType == SourceType.IMPORTED
-                RecordingFilter.FAVORITES -> rec.isFavorite
-            }
-            matchesQuery && matchesFilter
-        }
-        result = when (state.sort) {
-            RecordingSort.NEWEST -> result.sortedByDescending { it.createdAt }
-            RecordingSort.OLDEST -> result.sortedBy { it.createdAt }
-            RecordingSort.NAME -> result.sortedBy { it.title }
-            RecordingSort.LARGEST -> result.sortedByDescending { it.fileSize }
-            RecordingSort.LONGEST -> result.sortedByDescending { it.durationMs }
-        }
-        return result
+        // Delegate to the pure pipeline in the domain layer (unit-tested);
+        // kept for backwards compatibility of the public API.
+        return LibraryOps.apply(list, state)
     }
 
     fun setQuery(q: String) { _libraryState.value = _libraryState.value.copy(query = q) }
@@ -132,20 +112,23 @@ class RecordingsViewModel @Inject constructor(
     fun import(uri: Uri) {
         viewModelScope.launch {
             _busy.value = true
+            var candidate: AudioFileManager.ImportCandidate? = null
             try {
-                val candidate = fileManager.importFromUri(uri)
-                val decoded = decoder.decode(candidate.file.absolutePath)
+                val c = fileManager.importFromUri(uri)
+                candidate = c
+                val decoded = decoder.decode(c.file.absolutePath)
                 val id = UUID.randomUUID().toString()
-                val finalized = fileManager.finalizeImport(candidate.file, id)
+                val finalized = fileManager.finalizeImport(c.file, id)
+                candidate = null // moved into the archive; owned by the app now
                 val now = System.currentTimeMillis()
                 val recording = Recording(
                     id = id,
-                    title = candidate.suggestedTitle,
+                    title = c.suggestedTitle,
                     filePath = finalized.absolutePath,
                     durationMs = decoded.durationMs,
                     fileSize = finalized.length(),
-                    mimeType = candidate.format.mimeType,
-                    format = candidate.format,
+                    mimeType = c.format.mimeType,
+                    format = c.format,
                     createdAt = now,
                     updatedAt = now,
                     bitrate = 0,
@@ -157,6 +140,8 @@ class RecordingsViewModel @Inject constructor(
                 decoded.pcmFile.delete()
                 _message.value = "فایل «${recording.title}» وارد آرشیو شد"
             } catch (t: Throwable) {
+                // QA fix: a failed import used to leave the .importing file behind.
+                runCatching { candidate?.file?.delete() }
                 _message.value = "واردکردن ناموفق بود: ${t.message}"
             } finally {
                 _busy.value = false
@@ -166,11 +151,14 @@ class RecordingsViewModel @Inject constructor(
 
     fun requestExport(rec: Recording) {
         _pendingExportTitle.value = rec
+        // Bump the nonce so repeated taps on the same recording re-open the picker.
+        _exportNonce.value += 1
     }
 
     fun exportOne(uri: Uri) {
         val rec = _pendingExportTitle.value ?: return
         _pendingExportTitle.value = null
+        _exportNonce.value = 0L
         viewModelScope.launch {
             _busy.value = true
             try {

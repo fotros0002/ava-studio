@@ -123,6 +123,53 @@ data class LibraryState(
     val gridMode: Boolean = false
 )
 
+/**
+ * Pure search/filter/sort pipeline of the recordings library.
+ * Extracted from the ViewModel so it is unit-testable without Android deps.
+ */
+object LibraryOps {
+
+    fun apply(list: List<Recording>, state: LibraryState, nowMs: Long = System.currentTimeMillis()): List<Recording> {
+        val startOfDay = localStartOfDay(nowMs)
+        var result = list.filter { rec ->
+            val q = state.query.trim()
+            val matchesQuery = q.isEmpty() ||
+                rec.title.contains(q, ignoreCase = true) ||
+                rec.description.contains(q, ignoreCase = true)
+            val matchesFilter = when (state.filter) {
+                RecordingFilter.ALL -> true
+                RecordingFilter.TODAY -> rec.createdAt >= startOfDay
+                RecordingFilter.WEEK -> rec.createdAt >= nowMs - 7 * 86400000L
+                RecordingFilter.MONTH -> rec.createdAt >= nowMs - 30L * 86400000L
+                RecordingFilter.BOOKMARKED -> rec.bookmarks.isNotEmpty()
+                RecordingFilter.RECORDED -> rec.sourceType == SourceType.RECORDED
+                RecordingFilter.IMPORTED -> rec.sourceType == SourceType.IMPORTED
+                RecordingFilter.FAVORITES -> rec.isFavorite
+            }
+            matchesQuery && matchesFilter
+        }
+        result = when (state.sort) {
+            RecordingSort.NEWEST -> result.sortedByDescending { it.createdAt }
+            RecordingSort.OLDEST -> result.sortedBy { it.createdAt }
+            RecordingSort.NAME -> result.sortedBy { it.title }
+            RecordingSort.LARGEST -> result.sortedByDescending { it.fileSize }
+            RecordingSort.LONGEST -> result.sortedByDescending { it.durationMs }
+        }
+        return result
+    }
+
+    /** Start of the current day in the device's local timezone (not UTC). */
+    fun localStartOfDay(nowMs: Long): Long {
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = nowMs
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+}
+
 /** Live recording machine states exposed by the audio engine. */
 sealed interface RecordingState {
     data object Idle : RecordingState

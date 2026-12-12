@@ -41,7 +41,8 @@ data class PlayerUiState(
     val muted: Boolean = false,
     val volume: Float = 1f,
     val current: Recording? = null,
-    val items: List<Recording> = emptyList()
+    val items: List<Recording> = emptyList(),
+    val error: String? = null
 ) {
     val bookmarks: List<Bookmark> get() = current?.bookmarks ?: emptyList()
     val hasPrev: Boolean get() = items.indexOfFirst { it.id == current?.id } > 0
@@ -75,6 +76,14 @@ class PlayerViewModel @Inject constructor(
         override fun onPlaybackStateChanged(playbackState: Int) = refreshUi()
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshUi()
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = refreshUi()
+
+        // QA fix: a missing/corrupt file used to fail silently.
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            _ui.value = _ui.value.copy(
+                error = "پخش این فایل ناموفق بود؛ فایل ممکن است حذف یا خراب شده باشد"
+            )
+            refreshUi()
+        }
     }
 
     init {
@@ -102,8 +111,14 @@ class PlayerViewModel @Inject constructor(
                 val ids = list.map { it.id }
                 if (ids != loadedIds && list.isNotEmpty()) {
                     loadedIds = ids
-                    val startIndex = list.indexOfFirst { it.id == targetId }
-                        .takeIf { it >= 0 } ?: 0
+                    // QA fix: keep the currently playing item when the archive
+                    // changes (e.g. one file deleted) instead of jumping back to
+                    // the first item and interrupting playback.
+                    val currentId = c.currentMediaItem?.mediaId
+                    val currentIndex = ids.indexOf(currentId)
+                    val resumePosition = c.currentPosition.coerceAtLeast(0)
+                    val startIndex = if (currentIndex >= 0) currentIndex
+                    else list.indexOfFirst { it.id == targetId }.takeIf { it >= 0 } ?: 0
                     val mediaItems = list.map { rec ->
                         MediaItem.Builder()
                             .setUri(android.net.Uri.fromFile(File(rec.filePath)))
@@ -116,7 +131,7 @@ class PlayerViewModel @Inject constructor(
                             )
                             .build()
                     }
-                    c.setMediaItems(mediaItems, startIndex, 0)
+                    c.setMediaItems(mediaItems, startIndex, if (currentIndex >= 0) resumePosition else 0)
                     c.prepare()
                     refreshUi()
                 }
@@ -152,8 +167,13 @@ class PlayerViewModel @Inject constructor(
             muted = c.volume == 0f,
             volume = c.volume,
             current = current,
-            items = list
+            items = list,
+            error = _ui.value.error
         )
+    }
+
+    fun dismissError() {
+        _ui.value = _ui.value.copy(error = null)
     }
 
     private fun player(): MediaController? = controller
