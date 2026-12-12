@@ -31,8 +31,6 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
-        with:
-          packages: platform-tools
       - name: Install native toolchain
         run: sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
       - name: Validate Gradle wrapper
