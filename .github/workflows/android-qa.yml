@@ -37,7 +37,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@v4
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-      - name: Unit tests
+      - name: Kotlin compile and unit tests
         run: ./gradlew --no-daemon :app:testDebugUnitTest
       - name: Android lint
         run: ./gradlew --no-daemon :app:lintDebug
@@ -45,12 +45,17 @@ jobs:
         run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease
       - name: Build release bundle
         run: ./gradlew --no-daemon :app:bundleRelease
-      - name: Verify native libraries in APK
+      - name: Verify native libraries for all shipped ABIs
         shell: bash
         run: |
+          set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          unzip -l "$APK" | grep -E 'lib/(arm64-v8a|armeabi-v7a|x86_64)/libava_mp3\.so'
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            echo "Checking $abi ..."
+            unzip -l "$APK" | grep "lib/$abi/libava_mp3.so"
+          done
+          echo "All required ABIs present."
       - name: Upload build artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -66,11 +71,9 @@ jobs:
             app/build/test-results/**
 
   emulator-smoke:
-    env:
-      ANDROID_I_WANT_MY_TCG: "yes"
-    name: Emulator install and instrumentation tests
+    name: Emulator install, instrumented tests and launch smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -87,6 +90,19 @@ jobs:
         run: sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      # GitHub-hosted Ubuntu runners expose /dev/kvm but the runner user is not
+      # in the kvm group, which silently disabled hardware acceleration
+      # ("ProbeKVM: This user doesn't have permissions to use KVM"). With accel
+      # off the emulator falls back to TCG and API 35 never finishes booting.
+      # This is the documented udev fix from the Android CI guides.
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -al /dev/kvm
+
       - name: Run on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -94,15 +110,36 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -no-audio -no-boot-anim -camera-back none
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
           disable-animations: true
           script: |
-            ./gradlew --no-daemon :app:assembleDebug :app:connectedDebugAndroidTest
+            # 1) Real instrumented tests (unit-level engine, Room, native MP3, launch).
+            ./gradlew --no-daemon :app:connectedDebugAndroidTest
+
+            # 2) Deterministic launch smoke (not monkey-based).
             adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell monkey -p com.ava.studio 1
+            adb shell am force-stop com.ava.studio || true
+            adb logcat -c
+            adb shell am start -W -n com.ava.studio/.MainActivity
             sleep 8
-            adb shell pidof com.ava.studio
-            adb logcat -d -t 5000 > app/build/emulator-logcat.txt
+            PID=$(adb shell pidof com.ava.studio | tr -d '\r')
+            echo "App pid: $PID"
+            test -n "$PID" || { echo "PROCESS NOT RUNNING AFTER LAUNCH"; exit 1; }
+            sleep 5
+            PID2=$(adb shell pidof com.ava.studio | tr -d '\r')
+            test -n "$PID2" || { echo "PROCESS DIED WITHIN 5s"; exit 1; }
+
+            # 3) Keep evidence and hard-fail on any app crash in the log.
+            adb logcat -d > app/build/emulator-logcat.txt
+            adb shell screencap -p /sdcard/ava_dashboard.png || true
+            adb pull /sdcard/ava_dashboard.png app/build/ava_dashboard.png || true
+            if grep -E "FATAL EXCEPTION|AndroidRuntime: FATAL" app/build/emulator-logcat.txt | grep -q "com.ava.studio"; then
+              echo "CRASH DETECTED for com.ava.studio:"
+              grep -A 20 "FATAL EXCEPTION" app/build/emulator-logcat.txt | head -60
+              exit 1
+            fi
+            echo "Emulator smoke: launch + survival OK, no app crash in logcat."
+
       - name: Upload emulator evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -114,3 +151,4 @@ jobs:
             app/build/reports/androidTests/**
             app/build/outputs/androidTest-results/**
             app/build/emulator-logcat.txt
+            app/build/ava_dashboard.png
