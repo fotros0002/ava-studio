@@ -147,17 +147,26 @@ class RecorderEngine @Inject constructor(
             _error.value = "پیکربندی ضبط در این دستگاه پشتیبانی نمی‌شود"
             return false
         }
-        val record = AudioRecord.Builder()
-            .setAudioSource(settings.micSource.source)
-            .setAudioFormat(
-                android.media.AudioFormat.Builder()
-                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRateHz)
-                    .setChannelMask(channelConfig)
-                    .build()
-            )
-            .setBufferSizeInBytes(minBuffer * 4)
-            .build()
+        if (!Permissions.hasRecordAudio(context)) {
+            _error.value = "برای ضبط، اجازه دسترسی به میکروفون لازم است"
+            return false
+        }
+        val record = try {
+            AudioRecord.Builder()
+                .setAudioSource(settings.micSource.source)
+                .setAudioFormat(
+                    android.media.AudioFormat.Builder()
+                        .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRateHz)
+                        .setChannelMask(channelConfig)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBuffer * 4)
+                .build()
+        } catch (_: SecurityException) {
+            _error.value = "اجازه دسترسی به میکروفون صادر نشده است"
+            return false
+        }
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
             _error.value = "میکروفون در دسترس نیست (احتمالاً در حال استفاده توسط برنامه دیگر است)"
