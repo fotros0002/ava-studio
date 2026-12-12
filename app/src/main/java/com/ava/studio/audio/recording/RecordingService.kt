@@ -61,8 +61,13 @@ class RecordingService : Service() {
             }
             ACTION_PAUSE -> engine.pause()
             ACTION_RESUME -> engine.resume()
-            ACTION_STOP -> engine.stop()
-            ACTION_CANCEL -> engine.cancel()
+            ACTION_STOP, ACTION_CANCEL -> {
+                // stop()/cancel() join the worker thread and finalize the encoded
+                // file — must not run on the main thread (ANR risk for long takes).
+                serviceScope.launch(Dispatchers.Default) {
+                    if (intent?.action == ACTION_STOP) engine.stop() else engine.cancel()
+                }
+            }
         }
         return START_NOT_STICKY
     }
@@ -80,7 +85,11 @@ class RecordingService : Service() {
     private fun postNotification(state: RecordingState) {
         val notificationManager = androidx.core.app.NotificationManagerCompat.from(this)
         runCatching {
-            notificationManager.notify(NOTIFICATION_ID, buildNotification(state))
+            // POST_NOTIFICATIONS is a runtime permission on Android 13+; the FGS
+            // keeps running even if the user declined, we just skip the update.
+            if (com.ava.studio.core.permissions.Permissions.hasPostNotifications(this)) {
+                notificationManager.notify(NOTIFICATION_ID, buildNotification(state))
+            }
         }
     }
 
