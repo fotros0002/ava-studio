@@ -74,9 +74,11 @@ class RecordStateMachineTest {
 
     @Test
     fun stopTransitionsToStopping_thenFinalizeReturnsToIdle() {
+        // The machine is explicit: the elapsed clock comes from the caller
+        // (the engine passes durationMs()), not implicitly from the source state.
         assertEquals(
             RecordingState.Stopping(500),
-            RecordStateMachineTestHelper.apply(RecordingState.Recording(500), Command.STOP)
+            RecordStateMachineTestHelper.apply(RecordingState.Recording(500), Command.STOP, elapsed = 500)
         )
         // The only legal way out of STOPPING is the finalize step (file written
         // or discarded) — exactly what the engine does after closing encoders.
