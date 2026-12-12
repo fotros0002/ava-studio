@@ -33,12 +33,29 @@ DEVICE_TEST_REPORT.md).
 
 ## 2. CI results on this branch
 
-> Updated after each run — links are immutable.
+**FINAL GREEN RUN — `49013864403` @ `acec160` (2026-12-12T19:04–19:12 UTC):**
 
-- Build/unit/lint job: (pending first run of this branch)
-- Emulator instrumented job: (pending first run of this branch)
-- Artifacts: `ava-android-build-*` (debug APK, release AAB, lint report, unit
-  XML), `ava-emulator-evidence-*` (instrumented XML, logcat, screenshot)
+| Check | Result |
+| --- | --- |
+| Kotlin compile (main + unitTest + androidTest) | PASS |
+| Unit tests (JVM, incl. 24 new regression tests) | **88/88 PASS, 0 failed** |
+| Android Lint | 0 errors |
+| Debug APK / Release APK / Release AAB | PASS (unsigned) |
+| Instrumented tests, emulator API 35 (incl. 18 new) | **41/41 PASS, 0 skipped, 0 failed** |
+| Launch smoke (process survival, logcat crash scan) | PASS — no `com.ava.studio` crash in logcat |
+| Artifacts | `ava-android-build-3854ae35…` (37.3 MB: debug/release APKs + AAB + lint + unit XML), `ava-emulator-evidence-3854ae35…` (test XML + logcat + dashboard screenshot) |
+
+Run: https://github.com/fotros0002/ava-studio/actions/runs/49013864403
+
+History of this branch's CI (honest record): run `49010693651` @ `fc4b946`
+FAILED — Compose icon imports (extension properties) were written as
+fully-qualified references → `compileDebugKotlin` error. Run `49011390056` @
+`136ac0c` FAILED — 2 JVM state-machine tests (STOPPING had no explicit exit
+command) + 1 Compose test (STOPPING fell through to the idle button identity).
+Run `49012961887` @ `dda84b5` FAILED — 1 JVM test (elapsed-clock argument in a
+STOP assertion). All four issues were fixed by commits `58e9e88…acec160`; the
+final run is fully green with every test passing, nothing skipped, nothing
+disabled.
 
 ## 3. Artifacts produced from the final source of this branch
 

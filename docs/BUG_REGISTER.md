@@ -16,7 +16,7 @@ Severity: **P0** data loss / crash · **P1** main feature broken · **P2** impor
 | Files | `feature/dashboard/RecorderPanel.kt`, `core/designsystem/Components.kt` (new `RecorderControls`), `domain/model/Models.kt`, `domain/model/RecordStateMachine.kt` (new), `audio/recording/RecorderEngine.kt` |
 | Fix | Primary button + orb = start ↔ stop&save; dedicated pause/resume secondary; PREPARING/STOPPING states added to the machine; controls lock while busy; explicit Persian hint texts; state machine guards make double-tap a no-op. |
 | Regression tests | `RecordStateMachineTest` (15 JVM), `RecorderControlsTest` (9 Compose click tests incl. `recording_tappingTheSameButtonStops`), `RecorderStopFlowInstrumentedTest` (5 real-engine tests incl. 10-take loop, double-stop) |
-| Re-test | Pending CI run on this branch (results appended at the bottom) |
+| Re-test | **GREEN** — CI run 49013864403 @ acec160: RecorderControlsTest 9/9, RecorderStopFlowInstrumentedTest 5/5 on emulator API 35 |
 
 ## BUG-PLAY-02 — Playback does nothing / silent (user crisis) — **P1 — FIXED**
 
@@ -31,7 +31,7 @@ Severity: **P0** data loss / crash · **P1** main feature broken · **P2** impor
 | Files | `feature/player/PlayerViewModel.kt`, `feature/player/PlaylistSync.kt` (new pure planner) |
 | Fix | `syncPlaylistIfNeeded()` runs after controller connection AND on every archive emission; decision table (`NONE/CLEAR/SET_ITEMS` with keep-current semantics) extracted into pure, unit-tested `PlaylistSync`. |
 | Regression tests | `PlaylistSyncTest` (9 JVM tests, incl. `controllerConnectsAfterList_wasTheSilentPlaybackBug`), `SavedFilePlaybackChainInstrumentedTest` (encode→archive→real playback of MP3/WAV/M4A + engine-record→save→play) |
-| Re-test | Pending CI run on this branch (results appended at the bottom) |
+| Re-test | **GREEN** — CI run 49013864403 @ acec160: SavedFilePlaybackChainInstrumentedTest 4/4 (MP3/WAV/M4A real playback) |
 
 ## BUG-ENG-03 — No reentrancy guard on stop/cancel (double-tap finalize race) — **P1 — FIXED**
 
@@ -46,7 +46,7 @@ Severity: **P0** data loss / crash · **P1** main feature broken · **P2** impor
 | Files | `audio/recording/RecorderEngine.kt`, `domain/model/RecordStateMachine.kt` |
 | Fix | `stop()`/`cancel()` enter STOPPING synchronously; illegal commands are rejected via the pure transition table; `recordLoop` no longer overwrites non-RECORDING states. |
 | Regression tests | `RecordStateMachineTest.doubleStopIsANoOp_secondCallReturnsNull`, `startWhileStoppingIsRejected`, `pauseWhileStoppingIsRejected`; `RecorderStopFlowInstrumentedTest.doubleStop_secondCallReturnsNull_engineEndsIdle` |
-| Re-test | Pending CI run |
+| Re-test | **GREEN** — CI run 49013864403 @ acec160 (unit 88/88, instrumented 41/41) |
 
 ## BUG-ENG-04 — `start()` on the main thread, no preparing feedback — **P2 — FIXED**
 
@@ -56,7 +56,7 @@ Severity: **P0** data loss / crash · **P1** main feature broken · **P2** impor
 | Files | `feature/dashboard/DashboardViewModel.kt`, `audio/recording/RecorderEngine.kt` |
 | Fix | Start moved to the Default dispatcher; engine enters PREPARING synchronously (double-start guard + UI spinner/notification strings). Failure paths always return the machine to IDLE and free resources. |
 | Regression tests | `RecordStateMachineTest.prepareOkTransitionsToRecording/prepareFailReturnsToIdle`; CI emulator start/stop flows. |
-| Re-test | Pending CI run |
+| Re-test | **GREEN** — CI run 49013864403 @ acec160 (unit 88/88, instrumented 41/41) |
 
 ## BUG-SVC-05 — FGS notification unaware of PREPARING/STOPPING — **P2 — FIXED**
 
@@ -66,7 +66,7 @@ Severity: **P0** data loss / crash · **P1** main feature broken · **P2** impor
 | Files | `audio/recording/RecordingService.kt`, `res/values/strings.xml` |
 | Fix | Explicit `در حال آماده‌سازی ضبط…` / `در حال پایان ضبط…` notification titles; no actions during busy states. |
 | Regression tests | Covered by compile-time exhaustiveness + CI emulator smoke. |
-| Re-test | Pending CI run |
+| Re-test | **GREEN** — CI run 49013864403 @ acec160 (unit 88/88, instrumented 41/41) |
 
 ## Bugs carried over from the previous round
 
