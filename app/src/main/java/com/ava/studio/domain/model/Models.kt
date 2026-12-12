@@ -170,12 +170,21 @@ object LibraryOps {
     }
 }
 
-/** Live recording machine states exposed by the audio engine. */
+/**
+ * Live recording machine states exposed by the audio engine.
+ *
+ * Full state machine (see RecordStateMachine for the transition table):
+ * IDLE -> PREPARING -> RECORDING <-> PAUSED -> STOPPING -> IDLE (+ lastStopped payload)
+ * Any state can go to IDLE via cancel() or a fatal engine error.
+ */
 sealed interface RecordingState {
     data object Idle : RecordingState
     data object Preparing : RecordingState
     data class Recording(val elapsedMs: Long) : RecordingState
     data class Paused(val elapsedMs: Long) : RecordingState
+
+    /** Finalizing the encoded file after the user pressed stop (UI must lock controls). */
+    data class Stopping(val elapsedMs: Long) : RecordingState
 }
 
 /** Result payload after a recording is stopped, before the user confirms saving. */

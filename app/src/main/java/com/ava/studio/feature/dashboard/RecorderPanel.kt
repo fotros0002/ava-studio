@@ -56,6 +56,7 @@ import com.ava.studio.core.designsystem.ConfirmDialog
 import com.ava.studio.core.designsystem.InfoRow
 import com.ava.studio.core.designsystem.PanelCard
 import com.ava.studio.core.designsystem.RecordingOrb
+import com.ava.studio.core.designsystem.RecorderControls
 import com.ava.studio.core.designsystem.SectionHeader
 import com.ava.studio.core.designsystem.SpectrumBars
 import com.ava.studio.core.designsystem.LiveWaveform
@@ -105,6 +106,7 @@ fun RecorderPanel(
 
     val recording = state is RecordingState.Recording
     val paused = state is RecordingState.Paused
+    val busy = state is RecordingState.Preparing || state is RecordingState.Stopping
     val active = recording || paused
 
     val startWithPermission = {
@@ -125,6 +127,7 @@ fun RecorderPanel(
                 color = when {
                     recording -> colors.red
                     paused -> colors.gold
+                    busy -> colors.gold
                     else -> colors.green
                 },
                 blink = recording
@@ -133,6 +136,8 @@ fun RecorderPanel(
                 text = when {
                     recording -> "در حال ضبط"
                     paused -> "ضبط متوقف شده"
+                    state is RecordingState.Preparing -> "در حال آماده‌سازی…"
+                    state is RecordingState.Stopping -> "در حال پایان ضبط…"
                     else -> "آماده ضبط"
                 },
                 style = MaterialTheme.typography.titleSmall,
@@ -148,11 +153,11 @@ fun RecorderPanel(
             size = if (large) 300.dp else 256.dp,
             modifier = Modifier.align(Alignment.CenterHorizontally)
         ) {
-            when {
-                recording -> viewModel.pauseRecording()
-                paused -> viewModel.resumeRecording()
-                else -> startWithPermission()
-            }
+            // UX-01 fix: the orb IS the record button — the same control starts
+            // and stops the recording, with zero ambiguity. While PREPARING or
+            // STOPPING the tap is ignored (controls are locked).
+            if (busy) return@RecordingOrb
+            if (active) viewModel.stopRecording() else startWithPermission()
         }
 
         Spacer(Modifier.height(10.dp))
@@ -176,8 +181,10 @@ fun RecorderPanel(
         }
         Text(
             text = when {
-                recording -> "صدا در حال ضبط است"
-                paused -> "ضبط موقتاً متوقف شده است"
+                recording -> "برای پایان ضبط و ذخیره، دکمه توقف را لمس کنید"
+                paused -> "ضبط متوقف است؛ ادامه بدهید یا ضبط را پایان دهید"
+                state is RecordingState.Preparing -> "در حال آماده‌سازی میکروفون…"
+                state is RecordingState.Stopping -> "در حال نهایی‌کردن فایل صوتی…"
                 else -> "برای شروع ضبط لمس کنید"
             },
             style = MaterialTheme.typography.bodySmall,
@@ -234,68 +241,19 @@ fun RecorderPanel(
 
         Spacer(Modifier.height(16.dp))
 
-        // Controls
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            CircleIconButton(
-                icon = Icons.Rounded.Flag,
-                contentDescription = "ثبت نشانک",
-                enabled = active,
-                tint = if (bookmarks.isNotEmpty()) colors.cyan else colors.text
-            ) { viewModel.addBookmark() }
-
-            Spacer(Modifier.width(20.dp))
-
-            val primaryColor = when {
-                recording -> colors.gold
-                paused -> colors.blue
-                else -> colors.blue
-            }
-            Box(
-                Modifier
-                    .size(76.dp)
-                    .background(
-                        color = if (active) primaryColor else colors.panel2,
-                        shape = CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                IconButton(onClick = {
-                    when {
-                        recording -> viewModel.pauseRecording()
-                        paused -> viewModel.resumeRecording()
-                        else -> startWithPermission()
-                    }
-                }) {
-                    Icon(
-                        imageVector = when {
-                            recording -> Icons.Rounded.Pause
-                            paused -> Icons.Rounded.PlayArrow
-                            else -> Icons.Rounded.Mic
-                        },
-                        contentDescription = when {
-                            recording -> "مکث"
-                            paused -> "ادامه"
-                            else -> "شروع ضبط"
-                        },
-                        tint = if (active) Color.White else colors.cyan,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
-            }
-
-            Spacer(Modifier.width(20.dp))
-
-            CircleIconButton(
-                icon = Icons.Rounded.Stop,
-                contentDescription = "توقف و ذخیره",
-                enabled = active,
-                tint = if (active) colors.red else colors.muted
-            ) { viewModel.stopRecording() }
-        }
+        // Controls — UX-01 redesign:
+        // the PRIMARY button is the record button: tap once to start, tap the
+        // SAME button again to stop & save. Pause/resume is a dedicated
+        // secondary control so it can never be confused with stopping.
+        RecorderControls(
+            state = state,
+            hasBookmarks = bookmarks.isNotEmpty(),
+            onStart = { startWithPermission() },
+            onPause = viewModel::pauseRecording,
+            onResume = viewModel::resumeRecording,
+            onStop = viewModel::stopRecording,
+            onBookmark = viewModel::addBookmark
+        )
 
         AnimatedVisibility(visible = active) {
             TextButton(
@@ -307,6 +265,26 @@ fun RecorderPanel(
                 Spacer(Modifier.width(4.dp))
                 Text("لغو ضبط", color = colors.muted,
                     style = MaterialTheme.typography.labelLarge)
+            }
+        }
+
+        AnimatedVisibility(visible = busy) {
+            Row(
+                Modifier.align(Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = colors.gold
+                )
+                Text(
+                    if (state is RecordingState.Preparing) "در حال آماده‌سازی ضبط…"
+                    else "در حال نهایی‌کردن فایل، چند لحظه صبر کنید…",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.muted
+                )
             }
         }
 

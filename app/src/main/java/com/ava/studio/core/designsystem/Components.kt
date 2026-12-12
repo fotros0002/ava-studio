@@ -283,3 +283,91 @@ fun CircleIconButton(
         )
     }
 }
+
+/**
+ * The transport controls of the recorder — stateless and Compose-testable.
+ *
+ * UX-01 redesign (2026-12-13): the PRIMARY (large) button is THE record button:
+ * tap once to start, tap the SAME button again to stop & save. This removes the
+ * old ambiguity where the big button toggled pause/resume and stopping lived on
+ * a small side button the user could not find. Pause/resume and the bookmark
+ * marker are dedicated secondary controls; everything is locked while the
+ * engine is in PREPARING or STOPPING (the machine guarantees no double runs).
+ */
+@Composable
+fun RecorderControls(
+    state: com.ava.studio.domain.model.RecordingState,
+    hasBookmarks: Boolean,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+    onBookmark: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = avaColors()
+    val recording = state is com.ava.studio.domain.model.RecordingState.Recording
+    val paused = state is com.ava.studio.domain.model.RecordingState.Paused
+    val busy = state is com.ava.studio.domain.model.RecordingState.Preparing ||
+        state is com.ava.studio.domain.model.RecordingState.Stopping
+    val active = recording || paused
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        // Bookmark marker (secondary)
+        CircleIconButton(
+            icon = androidx.compose.material.icons.Icons.Rounded.Flag,
+            contentDescription = "ثبت نشانک",
+            enabled = active,
+            tint = if (hasBookmarks) colors.cyan else colors.text
+        ) { onBookmark() }
+
+        Spacer(Modifier.width(18.dp))
+
+        // Pause / resume (dedicated secondary control)
+        CircleIconButton(
+            icon = if (paused)
+                androidx.compose.material.icons.Icons.Rounded.PlayArrow
+            else androidx.compose.material.icons.Icons.Rounded.Pause,
+            contentDescription = if (paused) "ادامه ضبط" else "مکث",
+            enabled = active,
+            tint = if (active) colors.gold else colors.muted
+        ) { if (paused) onResume() else onPause() }
+
+        Spacer(Modifier.width(18.dp))
+
+        // PRIMARY: start <-> stop — one button, zero ambiguity.
+        val primaryContainer = when {
+            recording -> colors.red
+            paused -> colors.gold
+            else -> colors.blue
+        }
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .size(76.dp)
+                .background(color = primaryContainer, shape = CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.material3.IconButton(
+                onClick = { if (active) onStop() else onStart() },
+                enabled = !busy
+            ) {
+                Icon(
+                    imageVector = if (active)
+                        androidx.compose.material.icons.Icons.Rounded.Stop
+                    else androidx.compose.material.icons.Icons.Rounded.Mic,
+                    contentDescription = when {
+                        recording -> "توقف ضبط و ذخیره"
+                        paused -> "پایان ضبط و ذخیره"
+                        else -> "شروع ضبط"
+                    },
+                    tint = Color.White,
+                    modifier = Modifier.size(36.dp)
+                )
+            }
+        }
+    }
+}

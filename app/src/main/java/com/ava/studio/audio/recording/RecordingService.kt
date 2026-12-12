@@ -108,6 +108,10 @@ class RecordingService : Service() {
                 getString(R.string.notif_paused) to TimeUtils.formatHms(state.elapsedMs)
             is RecordingState.Recording ->
                 getString(R.string.notif_recording) to TimeUtils.formatHms(state.elapsedMs)
+            is RecordingState.Preparing ->
+                getString(R.string.notif_preparing) to ""
+            is RecordingState.Stopping ->
+                getString(R.string.notif_stopping) to ""
             else -> getString(R.string.app_name) to ""
         }
 

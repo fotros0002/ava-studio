@@ -13,6 +13,7 @@ import com.ava.studio.data.files.AudioFileManager
 import com.ava.studio.domain.model.AudioFormat as OutputFormat
 import com.ava.studio.domain.model.BookmarkMark
 import com.ava.studio.domain.model.RecordSettings
+import com.ava.studio.domain.model.RecordStateMachine
 import com.ava.studio.domain.model.RecordingState
 import com.ava.studio.domain.model.StoppedRecording
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -101,44 +102,69 @@ class RecorderEngine @Inject constructor(
 
     private fun durationMs(): Long = totalFrames * 1000L / sampleRateHz
 
-    /** Starts a real recording session from the device microphone. */
+    /**
+     * Starts a real recording session from the device microphone.
+     *
+     * UX-01 fix: the state machine now has a PREPARING step. It is entered
+     * synchronously, so (a) a double-tap on the record button can never run two
+     * sessions (the second start() sees PREPARING and is rejected), and (b) the
+     * UI shows honest "preparing" feedback while AudioRecord/the encoder are
+     * initialized off the main thread.
+     */
     fun start(newSettings: RecordSettings): Boolean {
-        if (_state.value != RecordingState.Idle) return false
-        if (!Permissions.hasRecordAudio(context)) {
-            _error.value = "برای ضبط، اجازه دسترسی به میکروفون لازم است"
+        if (!RecordStateMachine.isLegal(_state.value, RecordStateMachine.Command.START)) return false
+        _state.value = RecordStateMachine.transition(
+            _state.value, RecordStateMachine.Command.START
+        ) ?: return false
+        try {
+            if (!Permissions.hasRecordAudio(context)) {
+                _error.value = "برای ضبط، اجازه دسترسی به میکروفون لازم است"
+                _state.value = RecordingState.Idle
+                return false
+            }
+            _error.value = null
+            settings = newSettings
+            channels = if (settings.stereo) 2 else 1
+            sampleRateHz = settings.sampleRate.hz
+            totalFrames = 0
+            fullPeaks.clear()
+            displayPeaks.clear()
+            _livePeaks.value = emptyList()
+            _liveBookmarks.value = emptyList()
+            _bands.value = FloatArray(BAND_COUNT)
+            _liveSizeBytes.value = 0
+
+            if (!prepareAudioRecord()) {
+                _state.value = RecordingState.Idle
+                return false
+            }
+            if (!prepareEncoder()) {
+                // Encoder failed: do not leak the prepared AudioRecord.
+                runCatching { audioRecord?.release() }
+                audioRecord = null
+                _state.value = RecordingState.Idle
+                return false
+            }
+
+            audioRecord?.startRecording()
+            acquireWakeLock()
+            createNoiseSuppressor()
+            running = true
+            paused = false
+            _state.value = RecordingState.Recording(0)
+            workerThread = Thread(this::recordLoop, "ava-record-loop").apply {
+                priority = Thread.MAX_PRIORITY
+                start()
+            }
+            return true
+        } catch (t: Throwable) {
+            // Never leave the machine stuck in PREPARING on an unexpected throw;
+            // free every audio resource the partial start may have acquired.
+            releaseResources(deleteTemp = true)
+            _error.value = "شروع ضبط ناموفق بود: ${t.message}"
+            _state.value = RecordingState.Idle
             return false
         }
-        _error.value = null
-        settings = newSettings
-        channels = if (settings.stereo) 2 else 1
-        sampleRateHz = settings.sampleRate.hz
-        totalFrames = 0
-        fullPeaks.clear()
-        displayPeaks.clear()
-        _livePeaks.value = emptyList()
-        _liveBookmarks.value = emptyList()
-        _bands.value = FloatArray(BAND_COUNT)
-        _liveSizeBytes.value = 0
-
-        if (!prepareAudioRecord()) return false
-        if (!prepareEncoder()) {
-            // Encoder failed: do not leak the prepared AudioRecord.
-            runCatching { audioRecord?.release() }
-            audioRecord = null
-            return false
-        }
-
-        audioRecord?.startRecording()
-        acquireWakeLock()
-        createNoiseSuppressor()
-        running = true
-        paused = false
-        _state.value = RecordingState.Recording(0)
-        workerThread = Thread(this::recordLoop, "ava-record-loop").apply {
-            priority = Thread.MAX_PRIORITY
-            start()
-        }
-        return true
     }
 
     private fun prepareAudioRecord(): Boolean {
@@ -249,10 +275,13 @@ class RecorderEngine @Inject constructor(
                     is AacStreamEncoder -> enc.encode(pcm, frames)
                 }
 
-                // Approximate live temp size (~1 Hz)
+                // Approximate live temp size (~1 Hz). The write is guarded so the
+                // worker can never overwrite a STOPPING/IDLE state set by stop().
                 if (chunkIndex % 25 == 0) {
                     _liveSizeBytes.value = tempFile?.length() ?: 0L
-                    _state.value = RecordingState.Recording(durationMs())
+                    if (running && !paused) {
+                        _state.value = RecordingState.Recording(durationMs())
+                    }
                 }
                 chunkIndex++
             }
@@ -282,27 +311,35 @@ class RecorderEngine @Inject constructor(
     }
 
     fun pause() {
-        if (_state.value is RecordingState.Recording) {
-            paused = true
-            runCatching { audioRecord?.stop() }
-            _state.value = RecordingState.Paused(durationMs())
-        }
+        if (!RecordStateMachine.isLegal(_state.value, RecordStateMachine.Command.PAUSE)) return
+        paused = true
+        runCatching { audioRecord?.stop() }
+        _state.value = RecordingState.Paused(durationMs())
     }
 
     fun resume() {
-        if (_state.value is RecordingState.Paused) {
-            runCatching { audioRecord?.startRecording() }
-            paused = false
-            _state.value = RecordingState.Recording(durationMs())
-        }
+        if (!RecordStateMachine.isLegal(_state.value, RecordStateMachine.Command.RESUME)) return
+        runCatching { audioRecord?.startRecording() }
+        paused = false
+        _state.value = RecordingState.Recording(durationMs())
     }
 
-    /** Stops and finalizes the real encoded file, producing a preview payload. */
+    /**
+     * Stops and finalizes the real encoded file, producing a preview payload.
+     *
+     * UX-01 fix: the STOPPING state is entered synchronously, so a rapid
+     * double-tap on the stop button is a no-op for the second call and the UI
+     * can lock the controls while the file is being finalized.
+     */
     fun stop(): StoppedRecording? {
         val current = _state.value
-        if (current == RecordingState.Idle || current == RecordingState.Preparing) return null
+        if (!RecordStateMachine.isLegal(current, RecordStateMachine.Command.STOP)) return null
         running = false
         paused = false
+        _state.value = RecordingState.Stopping(
+            (current as? RecordingState.Recording)?.elapsedMs
+                ?: (current as? RecordingState.Paused)?.elapsedMs ?: 0L
+        )
         workerThread?.join(2500)
         workerThread = null
         val encoderClosedCleanly = releaseResources(deleteTemp = false)
@@ -340,8 +377,16 @@ class RecorderEngine @Inject constructor(
 
     /** Cancels the current session and discards all recorded data. */
     fun cancel() {
+        val current = _state.value
+        if (!RecordStateMachine.isLegal(current, RecordStateMachine.Command.CANCEL)) return
         running = false
         paused = false
+        if (current !is RecordingState.Preparing) {
+            _state.value = RecordingState.Stopping(
+                (current as? RecordingState.Recording)?.elapsedMs
+                    ?: (current as? RecordingState.Paused)?.elapsedMs ?: 0L
+            )
+        }
         workerThread?.join(2500)
         workerThread = null
         releaseResources(deleteTemp = true)
