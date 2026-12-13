@@ -7,13 +7,11 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.os.PowerManager
 import android.media.audiofx.NoiseSuppressor
-import com.ava.studio.audio.encoding.AacStreamEncoder
-import com.ava.studio.audio.encoding.StreamingMp3Encoder
-import com.ava.studio.audio.encoding.WavStreamWriter
+import com.ava.studio.audio.encoding.StreamingAudioEncoder
+import com.ava.studio.audio.encoding.StreamEncoderFactory
 import com.ava.studio.audio.processing.FftProcessor
 import com.ava.studio.core.permissions.Permissions
 import com.ava.studio.data.files.AudioFileManager
-import com.ava.studio.domain.model.AudioFormat as OutputFormat
 import com.ava.studio.domain.model.BookmarkMark
 import com.ava.studio.domain.model.RecordSettings
 import com.ava.studio.domain.model.RecordStateMachine
@@ -85,7 +83,7 @@ class RecorderEngine @Inject constructor(
     val error: StateFlow<String?> = _error.asStateFlow()
 
     private var audioRecord: AudioRecord? = null
-    private var encoder: AutoCloseable? = null
+    private var encoder: StreamingAudioEncoder? = null
     private var tempFile: java.io.File? = null
     private var workerThread: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -242,20 +240,15 @@ class RecorderEngine @Inject constructor(
     private fun prepareEncoder(): Boolean {
         val file = fileManager.newTempFile(settings.format)
         encoder = try {
-            when (settings.format) {
-                OutputFormat.MP3 -> StreamingMp3Encoder(
-                    file.outputStream(), sampleRateHz, channels, settings.bitrate.kbps
-                )
-                OutputFormat.WAV -> WavStreamWriter(file, sampleRateHz, channels)
-                OutputFormat.M4A -> AacStreamEncoder(file, sampleRateHz, channels, settings.bitrate.kbps)
-            }
+            // Single shared contract path — MP3/OGG/WAV/M4A all flow through
+            // StreamingEncoderFactory (OGG via the real vendored libvorbis).
+            StreamEncoderFactory.create(file, settings.format, sampleRateHz, channels, settings.bitrate.kbps)
         } catch (t: Throwable) {
             _error.value = "ایجاد رمزگذار صوت ناموفق بود: ${t.message}"
             return false
         }
-        val mp3 = encoder as? StreamingMp3Encoder
-        if (mp3 != null && !mp3.isValid) {
-            _error.value = "موتور MP3 آماده نشد"
+        if (!encoder!!.isValid) {
+            _error.value = "موتور ${settings.format.displayName} آماده نشد"
             return false
         }
         tempFile = file
@@ -323,12 +316,9 @@ class RecorderEngine @Inject constructor(
                     _bands.value = fftProcessor.computeBands(monoWindow, sampleRateHz, BAND_COUNT)
                 }
 
-                // Stream encode to the real output file
-                when (val enc = encoder) {
-                    is StreamingMp3Encoder -> enc.encode(pcm, frames)
-                    is WavStreamWriter -> enc.encode(pcm, read)
-                    is AacStreamEncoder -> enc.encode(pcm, frames)
-                }
+                // Stream encode to the real output file — one shared contract
+                // for every format (frames are per-channel everywhere).
+                encoder?.encode(pcm, frames)
 
                 // Approximate live temp size (~1 Hz). The write is guarded so the
                 // worker can never overwrite a STOPPING/IDLE state set by stop().
@@ -493,12 +483,7 @@ class RecorderEngine @Inject constructor(
         encoder = null
         var encoderOk = true
         try {
-            when (enc) {
-                is StreamingMp3Encoder -> enc.close()
-                is WavStreamWriter -> enc.close()
-                is AacStreamEncoder -> enc.close()
-                null -> { }
-            }
+            enc?.close()
         } catch (t: Throwable) {
             encoderOk = false
             if (_error.value == null) {

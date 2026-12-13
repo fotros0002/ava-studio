@@ -50,6 +50,9 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -al /dev/kvm
 
+      - name: Run unit tests (JVM)
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
       - name: Build debug APK
         run: ./gradlew --no-daemon :app:assembleDebug
 

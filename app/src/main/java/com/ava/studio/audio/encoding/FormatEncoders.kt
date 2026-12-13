@@ -26,8 +26,13 @@ class WavStreamWriter(
 
     fun encode(interleavedPcm: ShortArray, count: Int) {
         if (count <= 0) return
-        val bytes = ByteArray(count * 2)
-        for (i in 0 until count) {
+        // count = samples per channel; a WAV stores every interleaved short.
+        // BUGFIX (QA 2026-12-14): the split manager used to pass frames while
+        // the recorder passed raw shorts — stereo WAV splits silently wrote
+        // half the samples. The shared contract fixes the semantics: frames.
+        val shorts = count * channels
+        val bytes = ByteArray(shorts * 2)
+        for (i in 0 until shorts) {
             bytes[2 * i] = (interleavedPcm[i].toInt() and 0xFF).toByte()
             bytes[2 * i + 1] = ((interleavedPcm[i].toInt() shr 8) and 0xFF).toByte()
         }
@@ -211,4 +216,7 @@ object StreamEncoderFactory {
 interface StreamingAudioEncoder : AutoCloseable {
     /** @param interleavedPcm frames * channels samples; @param samplesPerChannel frames */
     fun encode(interleavedPcm: ShortArray, samplesPerChannel: Int)
+
+    /** False when the native encoder failed to initialise (MP3/OGG); others are always valid. */
+    val isValid: Boolean get() = true
 }
