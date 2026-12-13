@@ -48,7 +48,7 @@ adb shell am start -W -n "$ACT" >> "$EVD/launch.txt" 2>&1
 sleep 8
 PID=$(adb shell pidof "$PKG" | tr -d '\r' | xargs)
 if [ -n "$PID" ]; then mark LAUNCH-01 PASS "app process alive after launch (pid $PID)"; else mark LAUNCH-01 FAIL "no pidof $PKG after am start"; fi
-waitui "^خانه$" 15 text && mark UI-READY-01 "dashboard visible after launch (nav bar rendered)" || mark UI-READY-01 FAIL "nav bar label missing after launch"
+waitui "^خانه$" 15 text && mark UI-READY-01 PASS "dashboard visible after launch (nav bar rendered)" || mark UI-READY-01 FAIL "nav bar label missing after launch"
 shot 01_dashboard
 nav "ضبط"
 waitui "آماده ضبط" 10 && mark NAV-01 PASS "bottom-nav Record tab opens recorder" || mark NAV-01 FAIL "recorder ready state missing on record tab"
