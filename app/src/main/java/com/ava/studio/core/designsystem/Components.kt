@@ -13,6 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -281,5 +287,94 @@ fun CircleIconButton(
             tint = tint ?: colors.text,
             modifier = Modifier.size(24.dp)
         )
+    }
+}
+
+/**
+ * The transport controls of the recorder — stateless and Compose-testable.
+ *
+ * UX-01 redesign (2026-12-13): the PRIMARY (large) button is THE record button:
+ * tap once to start, tap the SAME button again to stop & save. This removes the
+ * old ambiguity where the big button toggled pause/resume and stopping lived on
+ * a small side button the user could not find. Pause/resume and the bookmark
+ * marker are dedicated secondary controls; everything is locked while the
+ * engine is in PREPARING or STOPPING (the machine guarantees no double runs).
+ */
+@Composable
+fun RecorderControls(
+    state: com.ava.studio.domain.model.RecordingState,
+    hasBookmarks: Boolean,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+    onBookmark: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = avaColors()
+    val recording = state is com.ava.studio.domain.model.RecordingState.Recording
+    val paused = state is com.ava.studio.domain.model.RecordingState.Paused
+    val busy = state is com.ava.studio.domain.model.RecordingState.Preparing ||
+        state is com.ava.studio.domain.model.RecordingState.Stopping
+    val active = recording || paused
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        // Bookmark marker (secondary)
+        CircleIconButton(
+            icon = Icons.Rounded.Flag,
+            contentDescription = "ثبت نشانک",
+            enabled = active,
+            tint = if (hasBookmarks) colors.cyan else colors.text
+        ) { onBookmark() }
+
+        Spacer(Modifier.width(18.dp))
+
+        // Pause / resume (dedicated secondary control)
+        CircleIconButton(
+            icon = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+            contentDescription = if (paused) "ادامه ضبط" else "مکث",
+            enabled = active,
+            tint = if (active) colors.gold else colors.muted
+        ) { if (paused) onResume() else onPause() }
+
+        Spacer(Modifier.width(18.dp))
+
+        // PRIMARY: start <-> stop — one button, zero ambiguity.
+        val stopping = state is com.ava.studio.domain.model.RecordingState.Stopping
+        val primaryContainer = when {
+            recording -> colors.red
+            paused -> colors.gold
+            stopping -> colors.gold
+            else -> colors.blue
+        }
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .size(76.dp)
+                .background(color = primaryContainer, shape = CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.material3.IconButton(
+                onClick = { if (active) onStop() else onStart() },
+                enabled = !busy
+            ) {
+                Icon(
+                    imageVector = if (active || stopping) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                    contentDescription = when {
+                        recording -> "توقف ضبط و ذخیره"
+                        paused -> "پایان ضبط و ذخیره"
+                        // While finalizing the machine is in STOPPING: the button
+                        // keeps its stop identity but is locked (busy).
+                        stopping -> "توقف ضبط و ذخیره"
+                        else -> "شروع ضبط"
+                    },
+                    tint = Color.White,
+                    modifier = Modifier.size(36.dp)
+                )
+            }
+        }
     }
 }

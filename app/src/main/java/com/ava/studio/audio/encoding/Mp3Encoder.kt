@@ -39,7 +39,15 @@ object Mp3Encoder {
     external fun nativeClose(handle: Long)
 }
 
-/** Streaming wrapper writing a real .mp3 file incrementally (long-recording safe). */
+/**
+ * Streaming wrapper writing a real .mp3 file incrementally (long-recording safe).
+ *
+ * QA fix: native encode/flush errors are no longer silently ignored (which used to
+ * produce truncated files); they raise [IllegalStateException] so the recorder
+ * treats the session as broken and discards the temp file instead of saving it.
+ * All native entry points are synchronized — a stop() racing the worker thread can
+ * no longer touch the native handle concurrently.
+ */
 class StreamingMp3Encoder(
     private val output: OutputStream,
     sampleRateHz: Int,
@@ -52,31 +60,53 @@ class StreamingMp3Encoder(
     val bytesWritten = AtomicLong(0)
     val isValid: Boolean get() = handle != 0L
 
+    @Synchronized
     fun encode(interleavedPcm: ShortArray, samplesPerChannel: Int) {
         if (handle == 0L) throw IllegalStateException("MP3 encoder not initialised")
         val written = Mp3Encoder.nativeEncode(handle, interleavedPcm, samplesPerChannel, outBuffer)
         if (written > 0) {
             output.write(outBuffer, 0, written)
             bytesWritten.addAndGet(written.toLong())
+        } else if (written < 0) {
+            throw IllegalStateException("MP3 native encode failed (code $written)")
         }
     }
 
+    @Synchronized
     fun flush() {
         if (handle == 0L) return
+        var safety = 0
         while (true) {
             val written = Mp3Encoder.nativeFlush(handle, outBuffer)
             if (written > 0) {
                 output.write(outBuffer, 0, written)
                 bytesWritten.addAndGet(written.toLong())
-            } else break
+            } else if (written == 0) {
+                break
+            } else {
+                throw IllegalStateException("MP3 native flush failed (code $written)")
+            }
+            // Guard against an unexpected never-draining flush loop.
+            if (++safety > 64) {
+                throw IllegalStateException("MP3 flush did not terminate")
+            }
         }
         output.flush()
     }
 
+    @Synchronized
     override fun close() {
         if (handle == 0L) return
-        flush()
-        Mp3Encoder.nativeClose(handle)
-        handle = 0L
+        var flushError: Throwable? = null
+        try {
+            flush()
+        } catch (t: Throwable) {
+            // Still release the native handle; the caller decides about the file.
+            flushError = t
+        } finally {
+            runCatching { Mp3Encoder.nativeClose(handle) }
+            handle = 0L
+        }
+        flushError?.let { throw it }
     }
 }

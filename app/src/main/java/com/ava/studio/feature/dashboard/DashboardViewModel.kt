@@ -23,6 +23,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -72,17 +73,36 @@ class DashboardViewModel @Inject constructor(
         _micName.value = detectedMicName()
     }
 
+    /**
+     * UX-01 fix: engine.start() builds AudioRecord and the encoder (MediaCodec
+     * configure/start for M4A can take 100+ ms on slow devices). It used to run
+     * on the main thread; now it runs on the Default dispatcher while the
+     * engine reports the honest PREPARING state to the UI.
+     */
     fun startRecording() {
-        if (engine.start(settings.value)) {
-            RecordingService.start(appContext)
-            refreshMic()
+        viewModelScope.launch(Dispatchers.Default) {
+            if (engine.start(settings.value)) {
+                RecordingService.start(appContext)
+                refreshMic()
+            }
         }
     }
 
     fun pauseRecording() = engine.pause()
     fun resumeRecording() = engine.resume()
-    fun stopRecording() = engine.stop()
-    fun cancelRecording() = engine.cancel()
+
+    /**
+     * QA fix: stop() joins the worker thread and finalizes the encoded file;
+     * running that on the main thread caused jank/ANR risk for long recordings.
+     */
+    fun stopRecording() {
+        viewModelScope.launch(Dispatchers.Default) { engine.stop() }
+    }
+
+    fun cancelRecording() {
+        viewModelScope.launch(Dispatchers.Default) { engine.cancel() }
+    }
+
     fun addBookmark() = engine.addBookmark()
     fun dismissError() = engine.dismissError()
 

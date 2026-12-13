@@ -9,4 +9,6 @@
     <string name="notif_action_pause">مکث</string>
     <string name="notif_action_resume">ادامه</string>
     <string name="notif_action_stop">توقف</string>
+    <string name="notif_preparing">در حال آماده‌سازی ضبط…</string>
+    <string name="notif_stopping">در حال پایان ضبط…</string>
 </resources>

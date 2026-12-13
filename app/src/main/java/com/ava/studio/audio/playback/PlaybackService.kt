@@ -11,7 +11,12 @@ import dagger.hilt.android.AndroidEntryPoint
  * Playback host: ExoPlayer + MediaSession.
  * Continues playing across screens; system notification media controls,
  * lock screen and headset controls are provided by Media3.
+ *
+ * QA fix: media3 marks unstable APIs with androidx.annotation.OptIn (not
+ * kotlin.OptIn) — the kotlin annotation did not satisfy the lint
+ * UnsafeOptInUsageError check.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @AndroidEntryPoint
 class PlaybackService : MediaSessionService() {
 
