@@ -117,6 +117,10 @@ jobs:
           # inside the test APK is always diagnosable.
           GRADLE_EXIT=0
           ./gradlew --no-daemon :app:connectedDebugAndroidTest || GRADLE_EXIT=$?
+          if [ "$GRADLE_EXIT" -ne 0 ]; then
+            echo "First attempt failed (exit $GRADLE_EXIT) — retrying once (CI observed a transient 'could not resolve plugin artifact com.google.dagger.hilt.android:2.52' while the build job on the same commit was green)."
+            ./gradlew --no-daemon :app:connectedDebugAndroidTest || GRADLE_EXIT=$?
+          fi
           adb logcat -d > app/build/emulator-logcat.txt || true
           if [ "$GRADLE_EXIT" -ne 0 ]; then
             echo "connectedDebugAndroidTest FAILED (exit $GRADLE_EXIT) — app crashes from logcat:"
