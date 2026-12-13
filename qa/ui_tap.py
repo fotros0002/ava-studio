@@ -85,6 +85,7 @@ def main():
                 f"class={el.get('class')} bounds={el.get('bounds')}"
             )
         return 0
+    pattern = argv[1]
     if cmd == "wait":
         timeout = 15
         for a in argv[2:]:
@@ -117,7 +118,6 @@ def main():
             time.sleep(1)
         print(f"WAITGONE_TIMEOUT '{pattern}'")
         return 1
-    pattern = argv[1]
     root = dump()
     if root is None:
         print("DUMP_FAIL")
