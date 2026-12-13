@@ -27,7 +27,7 @@ class AudioSplitManagerInstrumentedTest {
         val sampleRate = 44_100
         val frames = sampleRate * 31
         val source = File(context.cacheDir, "split_source_" + System.currentTimeMillis() + ".wav")
-        val id = "split-test-" + System.currentTimeMillis()"
+        val id = "split-test-" + System.currentTimeMillis()
         val outputDir = File(context.filesDir, "audio_splits/$id")
 
         try {
