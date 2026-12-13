@@ -74,7 +74,14 @@ fun SettingsScreen(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri -> uri?.let(viewModel::exportArchive) }
 
-    LaunchedEffect(message) { message?.let { viewModel.consumeMessage() } }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(message) {
+        // QA fix: messages were consumed without ever being displayed.
+        message?.let {
+            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+            viewModel.consumeMessage()
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),

@@ -41,6 +41,12 @@ class RecordingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
+                // A microphone foreground service cannot be started without
+                // the runtime RECORD_AUDIO permission (Android 14+).
+                if (!com.ava.studio.core.permissions.Permissions.hasRecordAudio(this)) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
                 startInForeground()
                 observeJob?.cancel()
                 observeJob = serviceScope.launch {
@@ -55,8 +61,13 @@ class RecordingService : Service() {
             }
             ACTION_PAUSE -> engine.pause()
             ACTION_RESUME -> engine.resume()
-            ACTION_STOP -> engine.stop()
-            ACTION_CANCEL -> engine.cancel()
+            ACTION_STOP, ACTION_CANCEL -> {
+                // stop()/cancel() join the worker thread and finalize the encoded
+                // file — must not run on the main thread (ANR risk for long takes).
+                serviceScope.launch(Dispatchers.Default) {
+                    if (intent?.action == ACTION_STOP) engine.stop() else engine.cancel()
+                }
+            }
         }
         return START_NOT_STICKY
     }
@@ -74,7 +85,20 @@ class RecordingService : Service() {
     private fun postNotification(state: RecordingState) {
         val notificationManager = androidx.core.app.NotificationManagerCompat.from(this)
         runCatching {
-            notificationManager.notify(NOTIFICATION_ID, buildNotification(state))
+            // POST_NOTIFICATIONS is a runtime permission on Android 13+; the FGS
+            // keeps running even if the user declined, we just skip the update.
+            // The check is inlined here so lint's permission flow analysis sees it.
+            val notificationsGranted =
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        this, android.Manifest.permission.POST_NOTIFICATIONS
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                } else {
+                    true
+                }
+            if (notificationsGranted) {
+                notificationManager.notify(NOTIFICATION_ID, buildNotification(state))
+            }
         }
     }
 
@@ -84,6 +108,10 @@ class RecordingService : Service() {
                 getString(R.string.notif_paused) to TimeUtils.formatHms(state.elapsedMs)
             is RecordingState.Recording ->
                 getString(R.string.notif_recording) to TimeUtils.formatHms(state.elapsedMs)
+            is RecordingState.Preparing ->
+                getString(R.string.notif_preparing) to ""
+            is RecordingState.Stopping ->
+                getString(R.string.notif_stopping) to ""
             else -> getString(R.string.app_name) to ""
         }
 

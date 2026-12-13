@@ -36,7 +36,9 @@ class WavStreamWriter(
     }
 
     override fun close() {
-        stream.flush()
+        // The FileOutputStream must be closed BEFORE patching the RIFF header
+        // (QA fix: the stream used to leak — one FD per recording).
+        stream.close()
         val totalDataLen = 36 + dataBytes
         val byteRate = sampleRateHz * channels * 2
         val h = java.io.RandomAccessFile(file, "rw")
@@ -89,25 +91,48 @@ class AacStreamEncoder(
     private val info = MediaCodec.BufferInfo()
     private var ended = false
 
+    private companion object {
+        const val MAX_INPUT_RETRIES = 40 // ~600ms worst case before giving up
+    }
+
     fun encode(interleavedPcm: ShortArray, samplesPerChannel: Int) {
         if (ended) return
         val frames = samplesPerChannel
-        val inputIndex = codec.dequeueInputBuffer(10_000L)
-        if (inputIndex >= 0) {
-            val buffer = codec.getInputBuffer(inputIndex)!!
-            buffer.clear()
-            val shortBuf = buffer.asShortBuffer()
-            shortBuf.put(interleavedPcm, 0, frames * channels)
-            val ptsUs = framesFed * 1_000_000L / sampleRateHz
-            framesFed += frames
-            codec.queueInputBuffer(inputIndex, 0, frames * channels * 2, ptsUs, 0)
+        val byteSize = frames * channels * 2
+        // QA fix: when the codec is momentarily busy the input buffer used to be
+        // dropped silently, losing real audio. Retry (bounded) until queued.
+        var inputIndex = codec.dequeueInputBuffer(10_000L)
+        var attempts = 0
+        while (inputIndex < 0 && attempts < MAX_INPUT_RETRIES) {
+            Thread.sleep(5)
+            attempts++
+            inputIndex = codec.dequeueInputBuffer(10_000L)
         }
+        if (inputIndex < 0) {
+            throw IllegalStateException("AAC codec input starved (no buffer in ${attempts * 10}ms)")
+        }
+        val buffer = codec.getInputBuffer(inputIndex)!!
+        if (byteSize > buffer.capacity()) {
+            throw IllegalStateException("PCM chunk larger than codec input buffer")
+        }
+        buffer.clear()
+        val shortBuf = buffer.asShortBuffer()
+        shortBuf.put(interleavedPcm, 0, frames * channels)
+        val ptsUs = framesFed * 1_000_000L / sampleRateHz
+        framesFed += frames
+        codec.queueInputBuffer(inputIndex, 0, byteSize, ptsUs, 0)
         drain(false)
     }
 
     fun flush() {
         if (ended) return
-        val inputIndex = codec.dequeueInputBuffer(50_000L)
+        var inputIndex = codec.dequeueInputBuffer(50_000L)
+        var attempts = 0
+        while (inputIndex < 0 && attempts < MAX_INPUT_RETRIES) {
+            Thread.sleep(5)
+            attempts++
+            inputIndex = codec.dequeueInputBuffer(50_000L)
+        }
         if (inputIndex >= 0) {
             codec.queueInputBuffer(
                 inputIndex, 0, 0,

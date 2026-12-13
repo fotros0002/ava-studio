@@ -1,0 +1,104 @@
+name: AVA Final Device QA (release verification)
+
+# Final release-verification round: a real KVM Android emulator (API 35,
+# google_apis, x86_64, Pixel 2 profile) drives the complete final matrix —
+# record lifecycle, pause/resume, 5 consecutive takes, a >=10-minute take with
+# screen-off + background, MP3/WAV/M4A format matrix with ffprobe
+# duration/size/decode validation, stereo channels, real playback, incoming
+# call interruptions (record + playback), notification actions, persistence
+# after force-stop, orphan temp handling, search filtering, memory sampling,
+# resource release and a full crash/ANR scan.
+# The scripted instrumented-test gate lives in android-qa.yml (41/41).
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - 'qa/docs/**'
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ava-device-qa-final-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  final-device-qa:
+    name: Final device QA (release verification matrix)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install native toolchain
+        run: sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
+
+      - name: Install ffmpeg (output-file validation)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          ffmpeg -version | head -1
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # GitHub-hosted runners expose /dev/kvm but the runner user is not in the
+      # kvm group; without this udev fix the emulator falls back to TCG and API
+      # 35 never finishes booting.
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -al /dev/kvm
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Run final device QA on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
+          disable-animations: true
+          script: |
+            adb devices -l
+            python3 --version
+            ffmpeg -version | head -1
+            chmod +x qa/final_device_qa.sh
+            bash qa/final_device_qa.sh
+
+      - name: Upload final QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ava-final-deviceqa-evidence-${{ github.sha }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: app/build/final-device-qa-evidence/**
+
+      - name: Upload installable debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ava-debug-apk-${{ github.sha }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: app/build/outputs/apk/debug/app-debug.apk
