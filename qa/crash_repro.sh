@@ -37,8 +37,14 @@ if ! waitui "^در حال ضبط$" 10 text >/dev/null 2>&1; then
 fi
 sleep 12
 shot before_03_recording
-for k in 1 2 3; do
-  tap "^توقف ضبط و ذخیره$" desc && break || true
+# Old UI: the transport row sits below the spectrum/waveform panels — scroll it
+# into view first, then tap the real stop button (the orb tap is unreliable on
+# this build; see stop_to_dialog in the prior QA driver).
+for k in 1 2 3 4; do
+  if tap "^توقف ضبط و ذخیره$" desc; then
+    if waitui "ذخیره در آرشیو" 8 >/dev/null 2>&1; then break; fi
+  fi
+  adb shell input swipe 540 1400 540 500 400
   sleep 1
 done
 waitui "ذخیره در آرشیو" 8 >/dev/null 2>&1 || true
