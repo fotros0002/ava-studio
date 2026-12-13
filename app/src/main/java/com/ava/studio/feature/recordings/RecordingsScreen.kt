@@ -387,9 +387,6 @@ fun RecordingsScreen(
             onDismiss = { descTarget = null }
         )
     }
-}
-
-
     pendingShare?.let { rec ->
         val minutes = splitMinutes.toIntOrNull()?.coerceIn(1, 60) ?: 5
         val segmentMs = minutes * 60_000L
@@ -479,6 +476,7 @@ fun RecordingsScreen(
             }
         )
     }
+}
 
 private enum class RecMenu { PLAY, EDIT, RENAME, DESC, FAVORITE, SHARE, EXPORT, DELETE }
 
