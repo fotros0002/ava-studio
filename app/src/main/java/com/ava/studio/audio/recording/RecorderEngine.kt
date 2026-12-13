@@ -50,6 +50,9 @@ class RecorderEngine @Inject constructor(
         const val BAND_COUNT = 42
         const val DISPLAY_PEAKS = 130
         private const val FFT_UPDATE_EVERY = 2
+
+        /** ~5 s of dead input (20 ms retry cadence) before we give up for real. */
+        private const val MAX_DEAD_READS = 250
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -233,6 +236,7 @@ class RecorderEngine @Inject constructor(
     private fun recordLoop() {
         val pcm = ShortArray(FRAMES_PER_CHUNK * channels)
         var chunkIndex = 0
+        var deadReads = 0
         try {
             while (running) {
                 if (paused) {
@@ -242,11 +246,32 @@ class RecorderEngine @Inject constructor(
                 val record = audioRecord ?: break
                 val read = record.read(pcm, 0, pcm.size)
                 if (read <= 0) {
-                    if (read < 0) {
-                        _error.value = "ورودی میکروفون قطع شد (کد $read)"
+                    // BUG-001 fix: pause() stops the AudioRecord while this
+                    // thread can still be blocked inside read(); that in-flight
+                    // call then returns 0 and the old code killed the capture
+                    // loop entirely. Every pause → resume session afterwards
+                    // silently lost all audio recorded after the resume
+                    // (instrumented test recordPauseStopProducesPlayableMp3:
+                    // duration=1152 = only the pre-pause segment). A zero or
+                    // short read at a pause/stop boundary is expected and
+                    // recoverable — only persistent dead input while live is a
+                    // real failure.
+                    if (paused || !running) continue
+                    if (read == AudioRecord.ERROR_DEAD_OBJECT) {
+                        // Device-side hiccup: restart capture on the same instance.
+                        runCatching { record.startRecording() }
+                        continue
                     }
-                    break
+                    if (++deadReads > MAX_DEAD_READS) {
+                        _error.value =
+                            if (read < 0) "ورودی میکروفون قطع شد (کد $read)"
+                            else "ورودی میکروفون پاسخ نداد (بدون داده)"
+                        break
+                    }
+                    Thread.sleep(20)
+                    continue
                 }
+                deadReads = 0
                 val frames = read / channels
                 totalFrames += frames
 
