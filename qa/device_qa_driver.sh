@@ -340,6 +340,7 @@ for _k in 1 2 3; do
   if SB=$(safe_bounds "^ضبط استریو$" text) && [ -n "$SB" ]; then break; fi
   scroll_top
 done
+PREFS_BEFORE=$(settings_digest)
 if SB=$(safe_bounds "^ضبط استریو$" text) && [ -n "$SB" ]; then
   SC=$(echo "$SB" | sed 's/\]\[/ /' | tr -d '[]')
   SY1=$(echo "$SC" | cut -d' ' -f1 | cut -d',' -f2)
