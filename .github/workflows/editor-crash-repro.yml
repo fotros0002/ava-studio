@@ -7,6 +7,13 @@ name: AVA Editor Crash Repro (diagnostic — old build)
 # Purpose: capture the REAL stacktrace + "before" screenshots of the old UI.
 on:
   workflow_dispatch:
+  # Self-registration + one-shot trigger: runs when this workflow file itself
+  # is pushed to the redesign branch (path filter keeps it from re-running).
+  push:
+    branches:
+      - feat/recording-ui-redesign-20261214
+    paths:
+      - .github/workflows/editor-crash-repro.yml
 
 permissions:
   contents: read
