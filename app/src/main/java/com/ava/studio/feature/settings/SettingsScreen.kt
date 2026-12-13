@@ -3,6 +3,7 @@ package com.ava.studio.feature.settings
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -137,7 +138,10 @@ fun SettingsScreen(
             SectionHeader("ضبط صدا")
             Spacer(Modifier.height(10.dp))
             Text("فرمت خروجی", style = MaterialTheme.typography.titleSmall, color = colors.text)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 AudioFormat.entries.forEach { format ->
                     FilterChip(
                         selected = settings.format == format,

@@ -2,8 +2,6 @@ package com.ava.studio.audio.editor
 
 import android.content.Context
 import com.ava.studio.audio.encoding.StreamEncoderFactory
-import com.ava.studio.audio.encoding.StreamingMp3Encoder
-import com.ava.studio.audio.encoding.WavStreamWriter
 import com.ava.studio.audio.processing.AudioDecoder
 import com.ava.studio.data.files.AudioFileManager
 import com.ava.studio.domain.model.AudioFormat as OutputFormat
@@ -230,23 +228,18 @@ class EditorEngine @Inject constructor(
                                 ((buffer[2 * j + 1].toInt() and 0xFF) shl 8)).toShort())
                             j++
                         }
-                        when (encoder) {
-                            is StreamingMp3Encoder -> encoder.encode(shorts, framesRead)
-                            is WavStreamWriter -> encoder.encode(shorts, n)
-                            else -> (encoder as? com.ava.studio.audio.encoding.AacStreamEncoder)
-                                ?.encode(shorts, framesRead)
-                        }
+                        // Shared contract: every format encoder takes per-channel frames.
+                        // (Previously the else-branch only matched AAC — an OGG export
+                        // would have silently written zero audio bytes.)
+                        encoder.encode(shorts, framesRead)
                         fileOffset += framesRead * d.channels * 2
                         remaining -= framesRead
                     }
                 }
             }
         } finally {
-            when (encoder) {
-                is StreamingMp3Encoder -> encoder.close()
-                is WavStreamWriter -> encoder.close()
-                else -> (encoder as? com.ava.studio.audio.encoding.AacStreamEncoder)?.close()
-            }
+            runCatching { encoder.close() }
+                .onFailure { t -> android.util.Log.w("AvaEditor", "encoder close failed", t) }
         }
         if (!outFile.exists() || outFile.length() == 0L) return@withContext null
         StoppedRecording(

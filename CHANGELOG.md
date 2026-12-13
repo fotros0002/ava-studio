@@ -1,5 +1,47 @@
 # CHANGELOG
 
+## 1.2.0-split-ogg — 2026-12-14 (branch `feat/recording-ui-redesign-20261214`, PR #5, not yet released)
+
+### Added
+- **Real OGG/Vorbis engine (P0 product requirement):** vendored `libogg 1.3.5`
+  + `libvorbis 1.3.7` (BSD-3-Clause, Xiph) compiled by the NDK into
+  `libava_ogg.so`; pure-C streaming core (`ogg_encoder_core.c`, push PCM16 /
+  pull OGG pages with an internal pending queue) + JNI bridge mirroring the
+  MP3 contract. `.ogg` output is always genuine Vorbis (OggS container,
+  `\x01vorbis` id/comment/setup headers verified in tests) — never a renamed
+  MP3. Verified on host with a gcc smoke test incl. full vorbisfile decode
+  roundtrip and independent 4 s + 2 s parts.
+- `AudioFormat.OGG` (appended last so persisted settings ordinals stay valid).
+- `StreamingAudioEncoder` shared contract + factory; new formats now need one
+  implementation + one factory branch.
+- **Audio Split v2:** OGG/MP3 output selector (OGG default), quality presets
+  96/128/160/192 kbps, duration presets 1/2/5/10/15/30 min + custom (30 s–60 min
+  clamp), live part-count/duration preview before processing, progress card,
+  cancellation-safe streaming split with per-part independent encoders.
+- Part picker: per-part duration/size/format rows, per-part audition playback,
+  select-all / clear-all, ordered `ACTION_SEND_MULTIPLE` with per-format MIME
+  (`audio/ogg` / `audio/mpeg`) + FileProvider + ClipData ordering.
+- `SplitMath` pure planner + JVM tests covering all four acceptance scenarios
+  (31 s/30 s→2, 10 min/5 min→2, 25 min/10 min→3, 31 min 20 s/10 min→4).
+- Instrumented OGG split test (container/codec magic + platform decode +
+  duration-sum) alongside the MP3 one.
+- Host smoke test `scripts/ogg_host_smoke.c` (compile-and-verify OGG locally).
+
+### Fixed
+- **Kotlin build broken (CI red since 29549e8):** the share/split dialog blocks
+  were stranded at top level in `RecordingsScreen.kt` (outside the composable);
+  moved back inside the function where all state is in scope.
+- **Stereo-WAV split truncation (found during encoder-contract work):**
+  `WavStreamWriter.encode` counted raw shorts while callers passed per-channel
+  frames — stereo splits silently wrote half the samples. Frame semantics are
+  now uniform across the contract (mono behavior unchanged).
+- Recorder engine encoder init now reports the real format name on failure and
+  validates OGG handles, not just MP3.
+
+### CI
+- JVM unit-test step added before the APK build; APK + SHA-256 + QA evidence
+  artifacts unchanged.
+
 ## 1.1.0-qa — 2026-12-13 (branch `qa/full-ux-functional-20261212`, not yet released)
 
 ### Fixed (crisis round — full UX/functional audit)

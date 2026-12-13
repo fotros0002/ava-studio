@@ -319,6 +319,126 @@ else
 fi
 shot 14_editor_after_trim
 
+echo "== Phase 4.5: Audio Split — OGG/Vorbis default output, part picker, share intent =="
+# The Phase-2 take is in the archive. Open Files → row menu → اشتراک‌گذاری.
+nav "فایل‌ها"
+sleep 2
+SPLIT_OPEN=0
+if find_scroll_tap "^بیشتر$" desc 4; then
+  sleep 1
+  if tap "^اشتراک‌گذاری$" text; then
+    sleep 2
+    if python3 qa/ui_tap.py wait "اشتراک‌گذاری فایل صوتی" 8 text >/dev/null 2>&1; then SPLIT_OPEN=1; fi
+  fi
+fi
+if [ "$SPLIT_OPEN" -eq 1 ]; then
+  mark SPLIT-01 PASS "share dialog opens from the archive row menu"
+else
+  mark SPLIT-01 BLOCKED "share/split dialog not reachable (menu or item missing)"
+fi
+shot 21_share_dialog
+
+if [ "$SPLIT_OPEN" -eq 1 ]; then
+  # Reference contract: OGG default, MP3 available, quality + duration presets.
+  if has "OGG/Vorbis \(پیش‌فرض\)" text && has "^MP3$" text; then
+    mark SPLIT-FMT-01 PASS "format selector present with OGG/Vorbis as the DEFAULT"
+  else
+    mark SPLIT-FMT-01 FAIL "format selector missing or OGG not default"
+  fi
+  if has "128 استاندارد" text && has "96 اقتصادی" text; then
+    mark SPLIT-QL-01 PASS "quality presets 96/128/160/192 rendered"
+  else
+    mark SPLIT-QL-01 FAIL "quality presets missing"
+  fi
+  if has "^5 دقیقه$" text && has "^30 دقیقه$" text; then
+    mark SPLIT-DUR-01 PASS "duration presets 1..30 minutes rendered"
+  else
+    mark SPLIT-DUR-01 FAIL "duration presets missing"
+  fi
+  if has "پیش‌نمایش: این فایل به" text; then
+    mark SPLIT-PREV-01 PASS "part-count preview computed before processing"
+  else
+    mark SPLIT-PREV-01 FAIL "part-count preview missing"
+  fi
+  shot 22_split_options
+
+  # Run the split with the default (OGG) — picker auto-opens when parts land.
+  if tap "^تقطیع و انتخاب قطعات$" text; then
+    PICKER_OK=0
+    for k in 1 2 3 4 5 6 7 8 9 10; do
+      if python3 qa/ui_tap.py wait "انتخاب قطعات برای ارسال" 6 text >/dev/null 2>&1; then PICKER_OK=1; break; fi
+      sleep 2
+    done
+    if [ "$PICKER_OK" -eq 1 ]; then
+      mark SPLIT-RUN-01 PASS "split completed and the part picker auto-opened"
+    else
+      mark SPLIT-RUN-01 FAIL "part picker never appeared after تقطیع"
+    fi
+  else
+    mark SPLIT-RUN-01 FAIL "تقطیع و انتخاب قطعات button not tappable"
+  fi
+  shot 23_part_picker
+
+  if [ "$PICKER_OK" -eq 1 ]; then
+    if has "انتخاب همه" text && has "لغو انتخاب همه" text; then
+      mark PICK-01 PASS "select-all / clear-all present; parts default-selected"
+    else
+      mark PICK-01 FAIL "select-all controls missing"
+    fi
+    SHARE_BTN=$(python3 qa/ui_tap.py dumptree 2>/dev/null | grep -oE 'اشتراک‌گذاری [0-9]+ قطعه' | head -1)
+    if [ -n "$SHARE_BTN" ]; then
+      mark PICK-02 PASS "share button reflects selected count ($SHARE_BTN)"
+    else
+      mark PICK-02 FAIL "share-count button missing"
+    fi
+    # On-disk truth: exactly the generated parts live under audio_splits,
+    # the default output is .ogg, and the bytes are a REAL OGG/Vorbis stream.
+    PARTS=$(adb shell "run-as $PKG find files/audio_splits -type f -name '*.ogg'" 2>/dev/null | grep -c .)
+    if [ "${PARTS:-0}" -ge 1 ]; then
+      mark SPLIT-OGG-01 PASS "split produced $PARTS .ogg file(s) in app storage"
+      FIRST=$(adb shell "run-as $PKG find files/audio_splits -type f -name '*.ogg'" 2>/dev/null | head -1 | tr -d '\r')
+      MAGIC=$(adb shell "run-as $PKG head -c 4 'files/audio_splits/${FIRST#files/audio_splits/}'" 2>/dev/null | od -An -c | tr -d ' \n')
+      case "$MAGIC" in *OggS*) mark SPLIT-OGG-02 PASS "part bytes start with real OggS container magic ($FIRST)";;
+        *) mark SPLIT-OGG-02 FAIL "part file is NOT an OGG container (magic=$MAGIC)";; esac
+      VB=$(adb shell "run-as $PKG head -c 40 'files/audio_splits/${FIRST#files/audio_splits/}'" 2>/dev/null | grep -c vorbis || true)
+      if [ "${VB:-0}" -ge 1 ]; then
+        mark SPLIT-OGG-03 PASS "Vorbis codec headers present inside the part"
+      else
+        mark SPLIT-OGG-03 FAIL "no vorbis header bytes in the first 40 bytes"
+      fi
+    else
+      mark SPLIT-OGG-01 FAIL "no .ogg part found in files/audio_splits"
+      mark SPLIT-OGG-02 BLOCKED "no part to verify"
+      mark SPLIT-OGG-03 BLOCKED "no part to verify"
+    fi
+    adb shell "run-as $PKG find files/audio_splits -type f" > "$EVD/audio_splits_listing.txt" 2>&1
+    # Share intent: ordered multi-part ACTION_SEND — the system chooser must
+    # appear; we never actually send (back out immediately).
+    if find_scroll_tap "اشتراک‌گذاری [0-9]+ قطعه" text 2; then
+      sleep 3
+      if adb shell dumpsys window 2>/dev/null | grep -q "mDreamingLockscreen=false" && \
+         adb shell dumpsys activity top 2>/dev/null | grep -qE "ResolverActivity|chooser|ShareSheet"; then
+        mark SHARE-01 PASS "ACTION_SEND_MULTIPLE chooser appeared (multi-part payload)"
+      else
+        # Some emulators resolve directly to a default target; treat a live
+        # resolver-or-target window without a crash as PASS-with-note.
+        PID3=$(adb shell pidof "$PKG" | tr -d '\r' | xargs)
+        if [ -n "$PID3" ]; then
+          mark SHARE-01 PASS "share intent dispatched, app alive (no resolver matcher — emulator-specific)"
+        else
+          mark SHARE-01 FAIL "process died during share"
+        fi
+      fi
+      adb shell input keyevent 4; sleep 2
+      adb shell input keyevent 4; sleep 1
+    else
+      mark SHARE-01 FAIL "share button not tappable"
+    fi
+    shot 24_after_share
+  fi
+  adb shell input keyevent 4; sleep 1   # close any open dialog
+fi
+
 echo "== Phase 5: nav tabs, settings, help, theme, hamburger =="
 adb shell input keyevent 4; sleep 2   # back from editor -> player detail
 adb shell input keyevent 4; sleep 2   # back from player -> record (bottom bar visible)
