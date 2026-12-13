@@ -425,7 +425,13 @@ fun RecordingsScreen(
             onDismissRequest = viewModel::consumePendingShare,
             title = { Text("اشتراک‌گذاری فایل صوتی") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Scrollable body: with all presets present the content can
+                // exceed the dialog height on small screens — nothing must
+                // become unreachable for the user.
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text("روش ارسال را انتخاب کنید: ارسال فایل اصلی یا تقسیم آن به قطعات مستقل.")
                     Text("فرمت خروجی", style = MaterialTheme.typography.labelMedium, color = colors.muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

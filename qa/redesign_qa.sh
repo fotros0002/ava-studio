@@ -358,6 +358,9 @@ if [ "$SPLIT_OPEN" -eq 1 ]; then
   else
     mark SPLIT-DUR-01 FAIL "duration presets missing"
   fi
+  # The dialog body is scrollable; bring the lower half into view before
+  # asserting the preview line and running the split.
+  adb shell input swipe 540 1300 540 600 400; sleep 1
   if has "پیش‌نمایش: این فایل به" text; then
     mark SPLIT-PREV-01 PASS "part-count preview computed before processing"
   else
