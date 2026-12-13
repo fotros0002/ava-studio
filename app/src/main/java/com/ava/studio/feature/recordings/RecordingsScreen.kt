@@ -472,7 +472,7 @@ fun RecordingsScreen(
                         viewModel.shareSplitFiles(selected)
                         showSplitPicker = false
                     }
-                ) { Text("اشتراک‌گذاری \${selected.size} قطعه") }
+                ) { Text("اشتراک‌گذاری ${selected.size} قطعه") }
             },
             dismissButton = {
                 TextButton(onClick = { showSplitPicker = false }) { Text("بستن") }
