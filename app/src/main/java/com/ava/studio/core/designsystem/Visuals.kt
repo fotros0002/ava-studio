@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -121,7 +122,7 @@ fun RecordingOrb(
             Modifier
                 .fillMaxSize()
                 .clip(CircleShape)
-                .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
+                .clickable(role = Role.Button, onClick = onClick)
                 // BUG-002 (device-QA finding, run 49058816340): the orb is the
                 // PRIMARY start/stop control but was a bare Canvas with only
                 // pointerInput — no contentDescription and no Role, so screen
