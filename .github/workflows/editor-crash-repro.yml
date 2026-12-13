@@ -60,6 +60,15 @@ jobs:
       - name: Build debug APK (old code)
         run: ./gradlew --no-daemon :app:assembleDebug
 
+      # The repro logic lives on the redesign branch (this checkout is the OLD
+      # build source); pull the script + helper from the redesign head.
+      - name: Fetch repro script from the redesign branch
+        run: |
+          git fetch --depth=1 origin feat/recording-ui-redesign-20261214
+          git show FETCH_HEAD:qa/crash_repro.sh > qa/crash_repro.sh
+          git show FETCH_HEAD:qa/ui_tap.py > qa/ui_tap.py
+          chmod +x qa/crash_repro.sh qa/ui_tap.py
+
       - name: Reproduce the editor crash on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -71,62 +80,7 @@ jobs:
           disable-animations: true
           script: |
             adb devices -l
-            chmod +x qa/final_device_qa.sh 2>/dev/null || true
-            mkdir -p app/build/crash-repro
-            EVD=app/build/crash-repro
-            PKG=com.ava.studio
-            ACT="$PKG/.MainActivity"
-            ( adb logcat -v threadtime > $EVD/logcat_full.txt 2>&1 & )
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb logcat -c
-            adb shell am start -W -n $ACT
-            sleep 8
-            adb exec-out screencap -p > $EVD/before_01_old_main.png
-            # Create one archived recording first (crash needs a non-empty archive)
-            adb shell input tap 930 2210 || true   # record tab (bottom bar)
-            sleep 2
-            python3 qa/ui_tap.py tap "^شروع ضبط$" desc || true
-            sleep 3
-            (adb exec-out screencap -p > $EVD/before_02_permission.png) || true
-            adb shell pm grant $PKG android.permission.RECORD_AUDIO 2>/dev/null || true
-            adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null || true
-            python3 qa/ui_tap.py tap "^شروع ضبط$" desc || true
-            sleep 12
-            adb exec-out screencap -p > $EVD/before_03_recording.png
-            python3 qa/ui_tap.py tap "^توقف ضبط و ذخیره$" desc || true
-            sleep 4
-            python3 qa/ui_tap.py tap "^ذخیره در آرشیو$" text || true
-            sleep 4
-            adb exec-out screencap -p > $EVD/before_04_saved.png
-            # === THE REPRODUCTION: open ویرایش from the bottom menu ===
-            adb logcat -c
-            python3 qa/ui_tap.py tap "^ویرایش$" text || true
-            sleep 8
-            adb exec-out screencap -p > $EVD/before_05_editor_attempt.png
-            PID=$(adb shell pidof $PKG | tr -d '\r' | xargs)
-            echo "pid_after_editor_tap=$PID" | tee $EVD/result.txt
-            if [ -z "$PID" ]; then
-              echo "CRASH REPRODUCED: process died after opening ویرایش" | tee -a $EVD/result.txt
-              sleep 5
-            else
-              # give slow decode paths a chance to crash late
-              sleep 15
-              PID2=$(adb shell pidof $PKG | tr -d '\r' | xargs)
-              echo "pid_after_30s=$PID2" | tee -a $EVD/result.txt
-              if [ -z "$PID2" ]; then
-                echo "CRASH REPRODUCED (late): process died while in ویرایش" | tee -a $EVD/result.txt
-              else
-                echo "NO CRASH on this build/path — editor stayed alive" | tee -a $EVD/result.txt
-                adb exec-out screencap -p > $EVD/before_06_editor_alive.png
-              fi
-            fi
-            grep -E "FATAL EXCEPTION|ANR in com.ava.studio|E AndroidRuntime" $EVD/logcat_full.txt \
-              | tail -40 > $EVD/crash_grep.txt || true
-            # full stacktrace block around any FATAL
-            awk '/FATAL EXCEPTION/{f=1} f{print} f&&/^ *at /{c++} f&&c>40{exit}' $EVD/logcat_full.txt \
-              > $EVD/fatal_stacktrace.txt || true
-            tail -300 $EVD/logcat_full.txt > $EVD/logcat_tail.txt || true
-            echo "--- result ---"; cat $EVD/result.txt
+            bash qa/crash_repro.sh
 
       - name: Upload crash-repro evidence
         if: always()
