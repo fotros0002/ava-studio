@@ -159,6 +159,7 @@ class RecorderEngine @Inject constructor(
                 priority = Thread.MAX_PRIORITY
                 start()
             }
+            android.util.Log.i("AvaRecorder", "start() ok: rate=$sampleRateHz ch=$channels fmt=${settings.format}")
             return true
         } catch (t: Throwable) {
             // Never leave the machine stuck in PREPARING on an unexpected throw;
@@ -263,6 +264,7 @@ class RecorderEngine @Inject constructor(
                         continue
                     }
                     if (++deadReads > MAX_DEAD_READS) {
+                        android.util.Log.i("AvaRecorder", "recordLoop: input dead after $deadReads empty reads (last=$read)")
                         _error.value =
                             if (read < 0) "ورودی میکروفون قطع شد (کد $read)"
                             else "ورودی میکروفون پاسخ نداد (بدون داده)"
@@ -336,17 +338,25 @@ class RecorderEngine @Inject constructor(
     }
 
     fun pause() {
-        if (!RecordStateMachine.isLegal(_state.value, RecordStateMachine.Command.PAUSE)) return
+        if (!RecordStateMachine.isLegal(_state.value, RecordStateMachine.Command.PAUSE)) {
+            android.util.Log.i("AvaRecorder", "pause() rejected in state=${_state.value}")
+            return
+        }
         paused = true
         runCatching { audioRecord?.stop() }
         _state.value = RecordingState.Paused(durationMs())
+        android.util.Log.i("AvaRecorder", "pause() ok at ${durationMs()}ms")
     }
 
     fun resume() {
-        if (!RecordStateMachine.isLegal(_state.value, RecordStateMachine.Command.RESUME)) return
-        runCatching { audioRecord?.startRecording() }
+        if (!RecordStateMachine.isLegal(_state.value, RecordStateMachine.Command.RESUME)) {
+            android.util.Log.i("AvaRecorder", "resume() rejected in state=${_state.value}")
+            return
+        }
+        val restart = runCatching { audioRecord?.startRecording() }
         paused = false
         _state.value = RecordingState.Recording(durationMs())
+        android.util.Log.i("AvaRecorder", "resume() ok at ${durationMs()}ms restart=${restart.isSuccess}")
     }
 
     /**
@@ -358,7 +368,11 @@ class RecorderEngine @Inject constructor(
      */
     fun stop(): StoppedRecording? {
         val current = _state.value
-        if (!RecordStateMachine.isLegal(current, RecordStateMachine.Command.STOP)) return null
+        if (!RecordStateMachine.isLegal(current, RecordStateMachine.Command.STOP)) {
+            android.util.Log.i("AvaRecorder", "stop() rejected in state=$current")
+            return null
+        }
+        android.util.Log.i("AvaRecorder", "stop() begin from state=$current")
         running = false
         paused = false
         _state.value = RecordingState.Stopping(
@@ -372,11 +386,13 @@ class RecorderEngine @Inject constructor(
         val file = tempFile
         tempFile = null
         if (file == null || !file.exists() || file.length() == 0L) {
+            android.util.Log.i("AvaRecorder", "stop() -> null: temp file missing/empty")
             _state.value = RecordingState.Idle
             return null
         }
         if (!encoderClosedCleanly || _error.value != null) {
             // The output file could not be finalized; never hand out a broken file.
+            android.util.Log.i("AvaRecorder", "stop() -> null: encoder not closed cleanly (encoderOk=$encoderClosedCleanly, error=${_error.value})")
             runCatching { file.delete() }
             _state.value = RecordingState.Idle
             return null
@@ -392,6 +408,7 @@ class RecorderEngine @Inject constructor(
             peaks = downsamplePeaks(fullPeaks, 600),
             bookmarks = _liveBookmarks.value
         )
+        android.util.Log.i("AvaRecorder", "stop() ok: durationMs=${result.durationMs} bytes=${result.fileSize}")
         _state.value = RecordingState.Idle
         _level.value = 0f
         _bands.value = FloatArray(BAND_COUNT)

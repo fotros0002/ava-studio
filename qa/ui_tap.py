@@ -68,7 +68,7 @@ def main():
     if not argv:
         print("no command")
         return 2
-    cmd, pattern = argv[0], argv[1]
+    cmd = argv[0]
     attr = "desc" if "--desc" in argv else ("text" if "--text" in argv else "any")
     if cmd == "dumptree":
         root = dump()
@@ -117,6 +117,7 @@ def main():
             time.sleep(1)
         print(f"WAITGONE_TIMEOUT '{pattern}'")
         return 1
+    pattern = argv[1]
     root = dump()
     if root is None:
         print("DUMP_FAIL")

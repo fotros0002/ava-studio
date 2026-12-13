@@ -87,14 +87,25 @@ class PlayerViewModel @Inject constructor(
     }
 
     init {
-        viewModelScope.launch(Dispatchers.Main) {
-            val future = MediaController.Builder(
-                appContext,
-                SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
-            ).buildAsync()
-            controllerFuture = future
-            try {
-                val c = future.get()
+        // BUG-003 (device-QA finding, run 49061231094): the old code called
+        // future.get() on Dispatchers.Main. The MediaController handshake needs
+        // the app main thread (and PlaybackService's callbacks run there too),
+        // so blocking on the future froze the main thread until the system
+        // gave up: "ANR ... executing service PlaybackService, waited 20001ms".
+        // Resolve the future OFF the main thread, then do the controller wiring
+        // on Main.
+        val future = MediaController.Builder(
+            appContext,
+            SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
+        ).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            val c = try { future.get() } catch (_: Exception) { null }
+            viewModelScope.launch(Dispatchers.Main) {
+                if (c == null) {
+                    _ui.value = _ui.value.copy(ready = false)
+                    return@launch
+                }
                 controller = c
                 c.addListener(playerListener)
                 loadedIds = null
@@ -103,12 +114,8 @@ class PlayerViewModel @Inject constructor(
                 // skipped forever and the player stayed empty (silent playback).
                 syncPlaylistIfNeeded()
                 refreshUi()
-            } catch (_: Exception) {
-                _ui.value = _ui.value.copy(ready = false)
             }
-        }
-
-        // Playlist synchronization on every archive change
+        }, java.util.concurrent.Executors.newDirectExecutorService())
         viewModelScope.launch(Dispatchers.Main) {
             recordings.collect { syncPlaylistIfNeeded() }
         }

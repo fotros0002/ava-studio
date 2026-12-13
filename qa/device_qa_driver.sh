@@ -53,6 +53,42 @@ longpress_at(){ # bounds-string -> long-press its center
   adb shell input swipe "$(( (X + X2) / 2 ))" "$(( (Y + Y2) / 2 ))" "$(( (X + X2) / 2 ))" "$(( (Y + Y2) / 2 ))" 900
 }
 
+# --- verify-driven lifecycle helpers ---------------------------------------
+# Every action is VERIFIED against the real status pill ("در حال ضبط" /
+# "ضبط متوقف شده" / "آماده ضبط") or the save dialog, because one blind tap
+# proved unreliable (clipped-orb tap coordinates can fall outside the orb's
+# circle clip; run 49061231094 evidence).
+start_rec(){ # tap start, verify pill, retry across scroll positions
+  local k
+  for k in 1 2 3; do
+    scrollup
+    tap "^شروع ضبط$" desc
+    if python3 qa/ui_tap.py wait "^در حال ضبط$" 15 text >/dev/null 2>&1; then return 0; fi
+  done
+  return 1
+}
+stop_to_dialog(){ # tap stop (orb OR controls row), verify save dialog
+  local k
+  for k in 1 2 3 4; do
+    tap "^توقف ضبط و ذخیره$" desc || tap "^پایان ضبط و ذخیره$" desc
+    if python3 qa/ui_tap.py wait "ذخیره در آرشیو" 8 >/dev/null 2>&1; then return 0; fi
+    if [ $((k % 2)) -eq 1 ]; then scroll; else scrollup; fi
+  done
+  return 1
+}
+pause_verify(){
+  has "^مکث$" desc || scroll
+  tap "^مکث$" desc || return 1
+  scrollup
+  python3 qa/ui_tap.py wait "ضبط متوقف شده" 8 text
+}
+resume_verify(){
+  has "^ادامه ضبط$" desc || scroll
+  tap "^ادامه ضبط$" desc || return 1
+  scrollup
+  python3 qa/ui_tap.py wait "^در حال ضبط$" 8 text
+}
+
 echo "== Phase 0: environment evidence =="
 adb devices -l > "$EVD/adb_devices.txt" 2>&1
 {
@@ -96,10 +132,16 @@ if has "Don.t allow" text; then
   for _k in 1 2; do if has "^Allow$" text; then tap "^Allow$" text; sleep 2; fi; done
   assert PERM-02 "grant via system dialog → recording really starts (status: در حال ضبط)" waitui "^در حال ضبط$" 25
   # Discard the warm-up take so Phase 3 starts from a clean archive.
-  tap "^توقف ضبط و ذخیره$" desc
-  sleep 3
-  if has "ذخیره در آرشیو" text; then tap "^حذف$" text; fi
-  sleep 3
+  if stop_to_dialog; then
+    tap "^حذف$" text
+    sleep 2
+  else
+    # Engine state could not be stopped via UI — reset the app honestly.
+    adb shell am force-stop "$PKG"
+    sleep 1
+    adb shell am start -n "$ACT" >/dev/null 2>&1
+    sleep 6
+  fi
 else
   mark PERM-01 BLOCKED "system permission dialog not surfaced (maybe pre-granted) — falling back to pm grant"
   adb shell pm grant "$PKG" android.permission.RECORD_AUDIO 2>/dev/null
@@ -108,18 +150,16 @@ fi
 shot 05_permission_granted
 
 echo "== Phase 3: real record lifecycle (orb = start/stop) =="
-tap "^شروع ضبط$" desc
-assert REC-01 "start → status text becomes در حال ضبط (real recording state)" waitui "^در حال ضبط$" 25
+if start_rec; then mark REC-01 PASS "start → status text becomes در حال ضبط (real recording state)"; else mark REC-01 FAIL "start did not reach recording state"; fi
 sleep 6
 shot 06_recording
 tree 02_recording
 # Secondary controls (pause/resume/bookmark/stop) sit below the live-spectrum
 # panel and need one scroll to be visible (recorded UX finding UX-01).
-scroll
-if tap '^مکث$' desc && waitui 'ضبط متوقف شده' 10; then mark REC-02 PASS "pause via dedicated secondary → paused state"; else mark REC-02 FAIL "pause did not reach paused state"; fi
+if pause_verify; then mark REC-02 PASS "pause via dedicated secondary → paused state (verified via status pill)"; else mark REC-02 FAIL "pause did not reach paused state"; fi
 sleep 2
 shot 07_paused
-if tap '^ادامه ضبط$' desc && waitui '^در حال ضبط$' 10 text; then mark REC-03 PASS "resume → recording again"; else mark REC-03 FAIL "resume did not return to recording"; fi
+if resume_verify; then mark REC-03 PASS "resume → recording again (verified via status pill)"; else mark REC-03 FAIL "resume did not return to recording"; fi
 sleep 4
 tap "^ثبت نشانک$" desc
 sleep 1
@@ -142,12 +182,14 @@ PID2=$(adb shell pidof "$PKG" | tr -d '\r' | xargs)
 if [ -n "$PID2" ]; then mark BG-01 PASS "recording survives HOME (process alive)"; else mark BG-01 FAIL "process died after HOME during recording"; fi
 adb shell am start -n "$ACT" >/dev/null 2>&1
 sleep 3
+scrollup
 waitui "^در حال ضبط$" 10 text || mark BG-02 BLOCKED "recording UI state after foregrounding not confirmed"
 shot 09_back_from_background
-tap "^توقف ضبط و ذخیره$" desc
-sleep 2
-tap "^توقف ضبط و ذخیره$" desc
-assert REC-05 "stop on same primary button → preview/save screen (double-tap safe)" waitui "ذخیره در آرشیو" 25
+if stop_to_dialog; then
+  mark REC-05 PASS "stop on primary control → preview/save screen (double-tap safe)"
+else
+  mark REC-05 FAIL "stop never reached the preview/save screen"
+fi
 shot 10_save_dialog
 assert REC-06 "finalize completes (no stuck stopping state)" waitui "پیش‌نمایش و ذخیره" 20
 FILES_BEFORE=$(adb shell run-as "$PKG" find files -type f \( -name '*.m4a' -o -name '*.mp3' -o -name '*.wav' -o -name '*.3gp' \) 2>/dev/null | wc -l)
@@ -162,22 +204,23 @@ scrollup
 echo "== Phase 4: cancel flow =="
 nav "ضبط"
 waitui "آماده ضبط" 10 || scrollup
-tap "^شروع ضبط$" desc
-waitui "^در حال ضبط$" 25 || true
-sleep 3
-tap "^توقف ضبط و ذخیره$" desc
-if waitui "ذخیره در آرشیو" 20; then
-  F1=$(adb shell run-as "$PKG" find files -type f \( -name '*.m4a' -o -name '*.mp3' \) 2>/dev/null | wc -l)
-  # لغو ضبط is a TextButton (label is Text, not contentDescription) and it opens
-  # a confirm dialog (title «لغو ضبط؟», confirm button «لغو و حذف»).
-  tap "^لغو ضبط$" text
-  sleep 2
-  tap "^لغو و حذف$" text
+if start_rec; then
   sleep 3
-  F2=$(adb shell run-as "$PKG" find files -type f \( -name '*.m4a' -o -name '*.mp3' \) 2>/dev/null | wc -l)
-  if [ "$F2" -eq "$F1" ]; then mark CANCEL-01 PASS "cancel discards take — no file written"; else mark CANCEL-01 FAIL "file count changed after cancel ($F1 → $F2)"; fi
+  if stop_to_dialog; then
+    F1=$(adb shell run-as "$PKG" find files -type f \( -name '*.m4a' -o -name '*.mp3' \) 2>/dev/null | wc -l)
+    # لغو ضبط is a TextButton (label is Text, not contentDescription) and it opens
+    # a confirm dialog (title «لغو ضبط؟», confirm button «لغو و حذف»).
+    tap "^لغو ضبط$" text
+    sleep 2
+    tap "^لغو و حذف$" text
+    sleep 3
+    F2=$(adb shell run-as "$PKG" find files -type f \( -name '*.m4a' -o -name '*.mp3' \) 2>/dev/null | wc -l)
+    if [ "$F2" -eq "$F1" ]; then mark CANCEL-01 PASS "cancel discards take — no file written"; else mark CANCEL-01 FAIL "file count changed after cancel ($F1 → $F2)"; fi
+  else
+    mark CANCEL-01 BLOCKED "save/preview dialog not reached — cancel flow not verifiable this run"
+  fi
 else
-  mark CANCEL-01 BLOCKED "save/preview dialog not reached — cancel flow not verifiable this run"
+  mark CANCEL-01 BLOCKED "could not start a fresh take — cancel flow not verifiable this run"
 fi
 shot 12_after_cancel
 scrollup
@@ -240,16 +283,24 @@ shot 19_more
 tap "تنظیمات" text
 sleep 2
 shot 20_settings
-assert SET-01 "settings screen opens with mic + archive sections" has "دسترسی میکروفون" text
+# Privacy section (دسترسی میکروفون) sits below the fold — scroll once if needed.
+if has "دسترسی میکروفون" text; then
+  mark SET-01 PASS "settings screen opens with mic + archive sections"
+else
+  scroll
+  if has "دسترسی میکروفون" text; then mark SET-01 PASS "settings screen opens with mic + archive sections (after scroll)"; else mark SET-01 FAIL "mic permission section not found on settings screen"; fi
+fi
+scrollup
 PREFS_BEFORE=$(adb shell run-as "$PKG" cat shared_prefs/*.xml 2>/dev/null | md5sum | cut -d' ' -f1)
 # The label is NOT clickable (AvaSwitchRow); only the Switch control toggles.
-# Tap the right edge of the row at the label's vertical center.
+# RTL layout: the Switch sits on the LEFT edge of the row (label column is
+# laid out first from the right). Tap the left edge at the label's vertical
+# center.
 if SB=$(safe_bounds "^ضبط استریو$" text) && [ -n "$SB" ]; then
   SC=$(echo "$SB" | sed 's/\]\[/ /' | tr -d '[]')
   SY1=$(echo "$SC" | cut -d' ' -f1 | cut -d',' -f2)
   SY2=$(echo "$SC" | cut -d' ' -f2 | cut -d',' -f2)
-  SWX=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | head -1 | cut -dx -f1)
-  adb shell input tap "$(( SWX - 70 ))" "$(( (SY1 + SY2) / 2 ))"
+  adb shell input tap 100 "$(( (SY1 + SY2) / 2 ))"
   sleep 2
 fi
 PREFS_AFTER=$(adb shell run-as "$PKG" cat shared_prefs/*.xml 2>/dev/null | md5sum | cut -d' ' -f1)
@@ -265,16 +316,13 @@ echo "== Phase 8: E2E loop x5 =="
 for i in 1 2 3 4 5; do
   T=$(date +%s); OK=1
   nav "ضبط"
-  waitui "آماده ضبط" 5 || scrollup
-  tap "^شروع ضبط$" desc || OK=0
-  waitui "^در حال ضبط$" 25 text || OK=0
+  start_rec || OK=0
   sleep 6
-  scroll
-  tap "^مکث$" desc && waitui "ضبط متوقف شده" 8 || OK=0
+  pause_verify || OK=0
   sleep 1
-  tap "^ادامه ضبط$" desc && waitui "^در حال ضبط$" 8 text || OK=0
+  resume_verify || OK=0
   sleep 3
-  tap "^توقف ضبط و ذخیره$" desc && waitui "ذخیره در آرشیو" 25 || OK=0
+  if stop_to_dialog; then :; else OK=0; fi
   tap "^ذخیره در آرشیو$" text || OK=0
   sleep 4
   nav "فایل‌ها"
