@@ -115,7 +115,7 @@ class PlayerViewModel @Inject constructor(
                 syncPlaylistIfNeeded()
                 refreshUi()
             }
-        }, java.util.concurrent.Executors.newDirectExecutorService())
+        }, { it.run() })
         viewModelScope.launch(Dispatchers.Main) {
             recordings.collect { syncPlaylistIfNeeded() }
         }
