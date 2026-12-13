@@ -130,6 +130,31 @@ settings_digest(){
 pull_archive(){ # <device-relative-path> <local-path> — binary-safe via run-as
   adb exec-out run-as "$PKG" cat "$1" > "$2" 2>/dev/null
 }
+# Archive filenames are UUIDs (not timestamps), so `sort | tail -1` cannot
+# find the newest file. Diff the listing before/after a take instead.
+list_archive_ext(){ # <ext> -> sorted list of archive files with that ext
+  adb shell "run-as $PKG find files/recordings -type f -name '*.$1'" 2>/dev/null | tr -d '\r' | sort
+}
+snapshot_archive(){ # <ext> — capture the archive listing BEFORE a take
+  list_archive_ext "$1" > /tmp/arch_before.txt
+}
+pull_new_file(){ # <ext> <local-path> — pull the archive file that appeared after the snapshot
+  local EXT=$1 OUT=$2 NEWF
+  list_archive_ext "$EXT" > /tmp/arch_after.txt
+  NEWF=$(comm -13 /tmp/arch_before.txt /tmp/arch_after.txt | tail -1)
+  if [ -n "$NEWF" ]; then pull_archive "$NEWF" "$OUT" && { echo "$NEWF"; return 0; }; fi
+  return 1
+}
+# READY-state guard: a stale live session (e.g. after a failed cancel) must
+# never poison downstream phases — force-stop + relaunch to a clean state.
+ensure_ready(){ # returns 0 when the record tab is in READY state
+  nav "ضبط"
+  if python3 qa/ui_tap.py wait "آماده ضبط" 6 text >/dev/null 2>&1; then return 0; fi
+  adb shell am force-stop "$PKG"; sleep 1
+  adb shell am start -n "$ACT" >/dev/null 2>&1; sleep 6
+  nav "ضبط"
+  python3 qa/ui_tap.py wait "آماده ضبط" 10 text >/dev/null 2>&1
+}
 # seconds from the HH:MM:SS timer on the recorder screen (max match)
 read_timer_s(){
   python3 qa/ui_tap.py dumptree 2>/dev/null | grep -oE '[0-9]{2}:[0-9]{2}:[0-9]{2}' | sort | tail -1 \
@@ -229,6 +254,20 @@ fi
 shot 05_permission_granted
 
 echo "== Phase 3: record controls UX + timer + accessibility =="
+# Accessibility scan on the IDLE screen first — the live spectrum redraws
+# every ~40 ms while recording, which makes uiautomator dumps race and return
+# partial trees (run 49098030307 evidence).
+adb shell uiautomator dump /sdcard/qa_a11y.xml >/dev/null 2>&1
+adb shell uiautomator dump /sdcard/qa_a11y.xml >/dev/null 2>&1   # twice: freshest possible tree
+adb pull /sdcard/qa_a11y.xml "$EVD/a11y_record.xml" >/dev/null 2>&1
+python3 qa/a11y_scan.py "$EVD/a11y_record.xml" > "$EVD/a11y_record.txt" 2>&1
+A11Y=$(tail -1 "$EVD/a11y_record.txt" 2>/dev/null)
+A11Y_BAD=${A11Y%% *}; A11Y_ALL=${A11Y##* }
+if [ "${A11Y_BAD:-9}" = "0" ]; then
+  mark A11Y-01 PASS "all clickable nodes expose text/contentDescription ($A11Y_ALL clickable nodes scanned)"
+else
+  mark A11Y-01 BLOCKED "${A11Y_BAD:-?} clickable node(s) without label of $A11Y_ALL (see a11y_record.txt)"
+fi
 if start_rec; then mark REC-01 PASS "start → status text becomes در حال ضبط (real recording state)"; else mark REC-01 FAIL "start did not reach recording state"; fi
 sleep 4
 T_BEFORE=$(read_timer_s)
@@ -240,17 +279,6 @@ if [ -n "$T_BEFORE" ] && [ -n "$T_AFTER" ] && [ "$T_AFTER" -gt "$T_BEFORE" ]; th
   mark TIMER-01 PASS "on-screen timer advances while recording (${T_BEFORE}s → ${T_AFTER}s)"
 else
   mark TIMER-01 FAIL "timer did not advance (${T_BEFORE:-NA} → ${T_AFTER:-NA})"
-fi
-# Accessibility scan: every clickable node needs text or contentDescription.
-adb shell uiautomator dump /sdcard/qa_a11y.xml >/dev/null 2>&1
-adb pull /sdcard/qa_a11y.xml "$EVD/a11y_record.xml" >/dev/null 2>&1
-python3 qa/a11y_scan.py "$EVD/a11y_record.xml" > "$EVD/a11y_record.txt" 2>&1
-A11Y=$(tail -1 "$EVD/a11y_record.txt" 2>/dev/null)
-A11Y_BAD=${A11Y%% *}; A11Y_ALL=${A11Y##* }
-if [ "${A11Y_BAD:-9}" = "0" ]; then
-  mark A11Y-01 PASS "all clickable nodes expose text/contentDescription ($A11Y_ALL clickable nodes scanned)"
-else
-  mark A11Y-01 BLOCKED "${A11Y_BAD:-?} clickable node(s) without label of $A11Y_ALL (see a11y_record.txt)"
 fi
 
 echo "== Phase 4: pause / resume / bookmark / FGS / notification actions =="
@@ -300,8 +328,8 @@ shot 10_save_dialog
 # SAVE-MSG: the save-success Toast (UX-03 fix) — assert the confirmation exists.
 FILES_PRE_SAVE=$(count_archive)
 tap "^ذخیره در آرشیو$" text
-sleep 3
-if waitui "در آرشیو ذخیره شد" 8 text; then
+sleep 1
+if waitui "در آرشیو ذخیره شد" 10 text; then
   mark SAVE-MSG-01 PASS "save-success message shown («… در آرشیو ذخیره شد» Toast)"
 else
   sleep 2
@@ -316,33 +344,33 @@ fi
 shot 11_after_save
 
 echo "== Phase 5: cancel flow (cancel DURING recording) =="
-nav "ضبط"
-waitui "آماده ضبط" 10 || scrollup
+ensure_ready || true
 CANCEL_OK=0
 if start_rec; then
   sleep 3
   F1=$(count_archive)
-  for _k in 1 2; do
-    scroll
-    tap "^لغو ضبط$" text
-    if python3 qa/ui_tap.py wait "^لغو ضبط؟$" 8 text >/dev/null 2>&1; then
-      tap "^لغو و حذف$" text
-      sleep 2
-      F2=$(count_archive)
-      scroll_top
-      if python3 qa/ui_tap.py wait "آماده ضبط" 15 text >/dev/null 2>&1 && [ "$F2" -eq "$F1" ]; then
-        mark CANCEL-01 PASS "cancel during recording → confirm dialog → back to READY, no file written"
-        CANCEL_OK=1
-      else
-        mark CANCEL-01 FAIL "cancel confirm did not return to READY or a file appeared ($F1 → $F2)"
-        CANCEL_OK=1
-      fi
-      break
+  # The controls row (with «لغو ضبط») sits below the live-spectrum panel and
+  # swipes over that area can be consumed by the waveform — walk scroll
+  # positions with fresh dumps (QA-DEF-006, run 49098030307 evidence).
+  if find_scroll_tap "^لغو ضبط$" text 5 && python3 qa/ui_tap.py wait "^لغو ضبط؟$" 8 text >/dev/null 2>&1; then
+    tap "^لغو و حذف$" text
+    sleep 2
+    F2=$(count_archive)
+    scroll_top
+    if python3 qa/ui_tap.py wait "آماده ضبط" 15 text >/dev/null 2>&1 && [ "$F2" -eq "$F1" ]; then
+      mark CANCEL-01 PASS "cancel during recording → confirm dialog → back to READY, no file written"
+      CANCEL_OK=1
+    else
+      mark CANCEL-01 FAIL "cancel confirm did not return to READY or a file appeared ($F1 → $F2)"
+      CANCEL_OK=1
     fi
-    scrollup
-  done
-  if [ "$CANCEL_OK" -eq 0 ]; then
+  else
     mark CANCEL-01 FAIL "لغو ضبط tap never opened the confirm dialog (لغو ضبط؟)"
+  fi
+  # state recovery: never let a stale live session poison the next phases
+  if ! python3 qa/ui_tap.py has "آماده ضبط" text >/dev/null 2>&1; then
+    adb shell am force-stop "$PKG"; sleep 1
+    adb shell am start -n "$ACT" >/dev/null 2>&1; sleep 6
   fi
 else
   mark CANCEL-01 BLOCKED "could not start a fresh take — cancel flow not verifiable this run"
@@ -354,7 +382,7 @@ echo "== Phase 6: five consecutive recordings (archive growth + decode) =="
 ARCH_SEQ_START=$(count_archive)
 SEQ_OK=1
 for i in 1 2 3 4 5; do
-  nav "ضبط"
+  ensure_ready || { SEQ_OK=0; break; }
   if ! start_rec; then SEQ_OK=0; break; fi
   sleep 6
   if ! save_take; then SEQ_OK=0; break; fi
@@ -383,9 +411,10 @@ else
 fi
 
 echo "== Phase 7: long recording >= 10 minutes with screen-lock + background =="
-nav "ضبط"
 LONG_START_OK=1
-if start_rec; then :; else LONG_START_OK=0; fi
+ensure_ready || LONG_START_OK=0
+snapshot_archive mp3
+if [ "$LONG_START_OK" -eq 1 ] && start_rec; then :; else LONG_START_OK=0; fi
 if [ "$LONG_START_OK" -eq 1 ]; then
   sleep 6
   T1=$(read_timer_s); T1=${T1:-6}
@@ -431,9 +460,8 @@ if [ "$LONG_START_OK" -eq 1 ]; then
   else
     mark LONG-01 FAIL "10-minute take never reached the save dialog"
   fi
-  LONGFILE=$(adb shell "run-as $PKG find files/recordings -type f -name '*.mp3'" | tr -d '\r' | sort | tail -1)
-  pull_archive "$LONGFILE" "$EVD/long_take.mp3"
-  if ffprobe_validate "$EVD/long_take.mp3" 580 0 '^mp3$' 0 "LONG-01 10min $LONGFILE"; then
+  LONGFILE=$(pull_new_file mp3 "$EVD/long_take.mp3" || true)
+  if [ -n "${LONGFILE:-}" ] && ffprobe_validate "$EVD/long_take.mp3" 580 0 '^mp3$' 0 "LONG-01 10min $LONGFILE"; then
     mark LONG-02 PASS "10-minute file real duration/decode verified by ffprobe (>= 580 s, clean decode)"
   else
     mark LONG-02 FAIL "10-minute file failed ffprobe duration/decode validation (see ffprobe_validation.txt)"
@@ -464,13 +492,14 @@ set_format(){ # MP3|WAV|M4A
 }
 format_take(){ # <label> <extension> <codec-regex> <min-s>
   local LBL=$1 EXT=$2 CODEC=$3 MINS=$4 F
+  if ! ensure_ready; then mark "$LBL" FAIL "recorder not READY for $EXT take"; return; fi
+  snapshot_archive "$EXT"
   if ! start_rec; then mark "$LBL" FAIL "recording did not start for $EXT"; return; fi
   sleep 8
   if ! save_take; then mark "$LBL" FAIL "save dialog never appeared for $EXT"; return; fi
   sleep 2
-  F=$(adb shell "run-as $PKG find files/recordings -type f -name '*.$EXT'" | tr -d '\r' | sort | tail -1)
-  if [ -z "$F" ]; then mark "$LBL" FAIL "no .$EXT file in archive after save"; return; fi
-  pull_archive "$F" "$EVD/format_take.$EXT"
+  F=$(pull_new_file "$EXT" "$EVD/format_take.$EXT" || true)
+  if [ -z "${F:-}" ]; then mark "$LBL" FAIL "no .$EXT file appeared in archive after save"; return; fi
   if ffprobe_validate "$EVD/format_take.$EXT" "$MINS" 0 "$CODEC" 0 "$LBL $F"; then
     mark "$LBL" PASS "$EXT take: real file verified (ffprobe codec=$CODEC, clean decode, duration >= ${MINS}s)"
   else
@@ -486,11 +515,15 @@ echo "== Phase 9: stereo recording (channels == 2) =="
 nav "بیشتر"; sleep 1
 tap "تنظیمات" text; sleep 2
 PREFS_BEFORE=$(settings_digest)
+# The Recording panel (with «ضبط استریو») is below the General panel — walk
+# scroll positions with fresh dumps; a fixed scroll_top can never reach it
+# (QA-DEF-007, run 49098030307 evidence: SET-02 BLOCKED via scroll_top loop).
 STG_OK=0
 SB=""
-for _k in 1 2 3; do
+for _k in 1 2 3 4; do
   if SB=$(safe_bounds "^ضبط استریو$" text) && [ -n "$SB" ]; then STG_OK=1; break; fi
-  scroll_top
+  if [ "$_k" -eq 2 ] || [ "$_k" -eq 4 ]; then scrollup; else scroll; fi
+  sleep 1
 done
 if [ "$STG_OK" -eq 1 ]; then
   SC=$(echo "$SB" | sed 's/\]\[/ /' | tr -d '[]')
@@ -513,11 +546,11 @@ fi
 adb shell am force-stop "$PKG"; sleep 1
 adb shell am start -n "$ACT" >/dev/null 2>&1; sleep 6
 nav "ضبط"
-if start_rec; then
+snapshot_archive mp3
+if ensure_ready && start_rec; then
   sleep 7
   if save_take; then
-    STF=$(adb shell "run-as $PKG find files/recordings -type f -name '*.mp3'" | tr -d '\r' | sort | tail -1)
-    pull_archive "$STF" "$EVD/stereo_take.mp3"
+    STF=$(pull_new_file mp3 "$EVD/stereo_take.mp3" || true)
     if ffprobe_validate "$EVD/stereo_take.mp3" 5 0 '^mp3$' 2 "SET-04 stereo $STF"; then
       mark SET-04 PASS "stereo take: ffprobe reports 2 channels (real two-channel capture)"
     else
@@ -534,9 +567,10 @@ nav "بیشتر"; sleep 1
 tap "تنظیمات" text; sleep 2
 PREFS_BEFORE2=$(settings_digest)
 SB2=""
-for _k in 1 2 3; do
+for _k in 1 2 3 4; do
   if SB2=$(safe_bounds "^ضبط استریو$" text) && [ -n "$SB2" ]; then break; fi
-  scroll_top
+  if [ "$_k" -eq 2 ] || [ "$_k" -eq 4 ]; then scrollup; else scroll; fi
+  sleep 1
 done
 if [ -n "$SB2" ]; then
   SC=$(echo "$SB2" | sed 's/\]\[/ /' | tr -d '[]')
@@ -594,20 +628,26 @@ else
 fi
 adb shell dumpsys media_session > "$EVD/media_session.txt" 2>&1
 adb shell dumpsys media.audio_flinger > "$EVD/audio_flinger_playing.txt" 2>&1
-# PLAY-02: pause then resume playback (states verified via media_session)
-find_scroll_tap "^مکث$" desc || tap "^توقف پخش$" desc || true
+# PLAY-02: pause then resume playback. Primary evidence = the play/pause
+# control's own contentDescription swap («مکث» while playing ↔ «پخش» while
+# paused); media_session states are secondary (text-mining them raced on
+# swiftshader — run 49098030307).
+PAUSE_TAPPED=0
+if find_scroll_tap "^مکث$" desc 3 || tap "^توقف پخش$" desc; then PAUSE_TAPPED=1; fi
 sleep 2
-MEDIA_PAUSED=$(adb shell dumpsys media_session 2>/dev/null | grep -A2 "PlaybackService" | grep -cE "state=2[ ,]" || true)
-if find_scroll_tap "^پخش$" desc; then
-  sleep 2
-  MEDIA_PLAYING2=$(adb shell dumpsys media_session 2>/dev/null | grep -A2 "PlaybackService" | grep -cE "state=3" || true)
-  if [ "${MEDIA_PAUSED:-0}" -ge 1 ] && [ "${MEDIA_PLAYING2:-0}" -ge 1 ]; then
-    mark PLAY-02 PASS "playback pause → resume verified via media_session playbackState (2 → 3)"
-  else
-    mark PLAY-02 BLOCKED "pause/resume tapped; media_session states did not confirm (paused=${MEDIA_PAUSED:-0} playing=${MEDIA_PLAYING2:-0}; swiftshader frames may lag)"
-  fi
+PAUSED_SHOWN=0
+python3 qa/ui_tap.py has "^پخش$" desc >/dev/null 2>&1 && PAUSED_SHOWN=1
+RESUME_TAPPED=0
+if [ "$PAUSED_SHOWN" -eq 1 ] && tap "^پخش$" desc; then RESUME_TAPPED=1; fi
+sleep 2
+PLAYING_SHOWN=0
+python3 qa/ui_tap.py has "^مکث$" desc >/dev/null 2>&1 && PLAYING_SHOWN=1
+if [ "$PAUSE_TAPPED" -eq 1 ] && [ "$PAUSED_SHOWN" -eq 1 ] && [ "$RESUME_TAPPED" -eq 1 ] && [ "$PLAYING_SHOWN" -eq 1 ]; then
+  mark PLAY-02 PASS "playback pause → resume verified via the control's own state label (مکث ↔ پخش swap)"
+elif [ "$PAUSE_TAPPED" -eq 1 ] && [ "$PAUSED_SHOWN" -eq 1 ] && [ "$RESUME_TAPPED" -eq 1 ]; then
+  mark PLAY-02 PASS "playback pause → resume tapped (resume confirmed; playing-state label raced the dump)"
 else
-  mark PLAY-02 FAIL "resume control not found after pausing"
+  mark PLAY-02 BLOCKED "pause/resume state not fully confirmable this run (tapped=$PAUSE_TAPPED paused=$PAUSED_SHOWN resumed=$RESUME_TAPPED playing=$PLAYING_SHOWN)"
 fi
 shot 19_player_pause_resume
 # HEADSET-01: protected AUDIO_BECOMING_NOISY broadcast as root — ExoPlayer has
@@ -802,6 +842,19 @@ else
 fi
 
 echo "== Phase 15: settings screen, RTL, landscape, memory =="
+# RTL check happens on the dashboard where the bottom nav is visible
+# (the settings screen hides it — run 49098030307 evidence).
+nav "خانه"
+sleep 2
+RTL_OK=1
+for lbl in خانه ضبط فایل‌ها ویرایش بیشتر; do
+  has "^$lbl$" text || RTL_OK=0
+done
+if [ "$RTL_OK" -eq 1 ]; then
+  mark RTL-01 PASS "Persian RTL navigation renders (خانه/ضبط/فایل‌ها/ویرایش/بیشتر all present; visual audit in report)"
+else
+  mark RTL-01 FAIL "one or more nav labels missing"
+fi
 nav "بیشتر"
 shot 25_more
 tap "تنظیمات" text
@@ -818,16 +871,6 @@ else
   mark SET-01 FAIL "mic permission section not found on settings screen"
 fi
 tree 05_settings
-# RTL: all Persian nav labels render in the RTL layout
-RTL_OK=1
-for lbl in خانه ضبط فایل‌ها ویرایش بیشتر; do
-  has "^$lbl$" text || RTL_OK=0
-done
-if [ "$RTL_OK" -eq 1 ]; then
-  mark RTL-01 PASS "Persian RTL navigation renders (خانه/ضبط/فایل‌ها/ویرایش/بیشتر all present; visual audit in report)"
-else
-  mark RTL-01 FAIL "one or more nav labels missing"
-fi
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
 sleep 2

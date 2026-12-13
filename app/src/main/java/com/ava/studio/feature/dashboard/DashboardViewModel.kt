@@ -125,7 +125,7 @@ class DashboardViewModel @Inject constructor(
             android.widget.Toast.makeText(
                 appContext,
                 "«$title» در آرشیو ذخیره شد",
-                android.widget.Toast.LENGTH_SHORT
+                android.widget.Toast.LENGTH_LONG
             ).show()
         }
     }
