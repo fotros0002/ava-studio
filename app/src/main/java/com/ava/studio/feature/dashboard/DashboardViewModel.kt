@@ -61,6 +61,9 @@ class DashboardViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, RecordSettings())
 
     val recordings: StateFlow<List<Recording>> = recordingRepository.observeRecordings()
+        // Keep the dashboard's Recent Recordings deterministic even if a repository
+        // implementation changes its SQL ordering: newest saved item is always first.
+        .map { items -> items.sortedByDescending(Recording::createdAt) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val storage: StateFlow<StorageStats> = recordings
