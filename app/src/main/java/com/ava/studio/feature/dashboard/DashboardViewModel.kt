@@ -118,6 +118,15 @@ class DashboardViewModel @Inject constructor(
                 peaks = stopped.peaks
             )
             engine.consumeStopped()
+            // UX-03 fix: saving used to close the dialog with no confirmation —
+            // the user could never tell whether the take actually landed in the
+            // archive. A Toast fires only AFTER the use case completed (file
+            // copied + DB row inserted), so the message is always truthful.
+            android.widget.Toast.makeText(
+                appContext,
+                "«$title» در آرشیو ذخیره شد",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
         }
     }
 

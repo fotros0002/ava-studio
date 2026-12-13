@@ -1,6 +1,9 @@
 package com.ava.studio.audio.recording
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.os.PowerManager
 import android.media.audiofx.NoiseSuppressor
@@ -88,6 +91,30 @@ class RecorderEngine @Inject constructor(
     private var wakeLock: PowerManager.WakeLock? = null
     private var noiseSuppressor: NoiseSuppressor? = null
 
+    // BUG-004 fix: the recorder never claimed audio focus, so an incoming
+    // phone call, alarm or another app's capture did NOT pause the session —
+    // the take kept "recording" while the system routed the mic elsewhere
+    // (device-dependent silence) and the user was never informed. The engine
+    // now holds AUDIOFOCUS_GAIN for the whole session and pauses on any focus
+    // loss. Deliberate design: no auto-resume after the loss is gone — the
+    // user decides when the take continues.
+    private val audioManager: AudioManager? =
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var focusRequest: AudioFocusRequest? = null
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                android.util.Log.i("AvaRecorder", "audio focus loss ($change) → pause")
+                if (_state.value is RecordingState.Recording) pause()
+            }
+            // GAIN (also regained after a transient loss) intentionally does
+            // NOT auto-resume: resuming a take that silently missed a call
+            // segment would corrupt it; pausing is user-visible instead.
+        }
+    }
+
     private val fftProcessor = FftProcessor(FFT_WINDOW)
     private val monoWindow = FloatArray(FFT_WINDOW)
     private val fullPeaks = mutableListOf<Float>()
@@ -150,6 +177,7 @@ class RecorderEngine @Inject constructor(
             }
 
             audioRecord?.startRecording()
+            requestAudioFocus()
             acquireWakeLock()
             createNoiseSuppressor()
             running = true
@@ -460,6 +488,7 @@ class RecorderEngine @Inject constructor(
     }
 
     private fun releaseResources(deleteTemp: Boolean): Boolean {
+        abandonAudioFocus()
         val enc = encoder
         encoder = null
         var encoderOk = true
@@ -486,6 +515,35 @@ class RecorderEngine @Inject constructor(
             tempFile = null
         }
         return encoderOk
+    }
+
+    /**
+     * BUG-004: claim continuous audio focus for the capture session. Denial is
+     * not fatal (the user explicitly asked to record) but the listener stays
+     * registered either way, so a later focus holder still pauses us.
+     */
+    private fun requestAudioFocus() {
+        val am = audioManager ?: return
+        val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener(focusListener)
+            .setWillPauseWhenDucked(true)
+            .build()
+            .also { focusRequest = it }
+        val granted = am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        android.util.Log.i("AvaRecorder", "audio focus requested: granted=$granted")
+    }
+
+    /** Release the session focus once the file is finalized or discarded. */
+    private fun abandonAudioFocus() {
+        val req = focusRequest ?: return
+        runCatching { audioManager?.abandonAudioFocusRequest(req) }
+        focusRequest = null
     }
 
     private fun acquireWakeLock() {

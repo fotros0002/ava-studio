@@ -102,6 +102,23 @@ def main():
             time.sleep(1)
         print(f"WAIT_TIMEOUT '{pattern}'")
         return 1
+    if cmd == "count":
+        rxc = re.compile(pattern)
+        root = dump()
+        if root is None:
+            print("DUMP_FAIL")
+            return 2
+        n = 0
+        for el in root.iter("node"):
+            cands = []
+            if attr in ("any", "text"):
+                cands.append(el.get("text", ""))
+            if attr in ("any", "desc"):
+                cands.append(el.get("content-desc", ""))
+            if any(c and rxc.search(c) for c in cands):
+                n += 1
+        print(f"COUNT {n}")
+        return 0
     if cmd == "waitgone":
         timeout = 15
         for a in argv[2:]:
