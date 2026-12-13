@@ -139,10 +139,18 @@ snapshot_archive(){ # <ext> — capture the archive listing BEFORE a take
   list_archive_ext "$1" > /tmp/arch_before.txt
 }
 pull_new_file(){ # <ext> <local-path> — pull the archive file that appeared after the snapshot
-  local EXT=$1 OUT=$2 NEWF
+  local EXT=$1 OUT=$2 NEWF k
   list_archive_ext "$EXT" > /tmp/arch_after.txt
   NEWF=$(comm -13 /tmp/arch_before.txt /tmp/arch_after.txt | tail -1)
-  if [ -n "$NEWF" ]; then pull_archive "$NEWF" "$OUT" && { echo "$NEWF"; return 0; }; fi
+  [ -n "$NEWF" ] || return 1
+  # The archive copy (temp -> recordings) is async: `find` can already list
+  # the file while its bytes are still being written — run 49111821115 pulled
+  # a 0-byte MP3 exactly there. Retry until the file carries real content.
+  for k in 1 2 3 4 5; do
+    pull_archive "$NEWF" "$OUT"
+    if [ -s "$OUT" ]; then echo "$NEWF"; return 0; fi
+    sleep 3
+  done
   return 1
 }
 # READY-state guard: a stale live session (e.g. after a failed cancel) must
