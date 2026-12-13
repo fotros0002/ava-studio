@@ -53,6 +53,19 @@ longpress_at(){ # bounds-string -> long-press its center
   Y2=$(echo "$C" | cut -d' ' -f2 | cut -d',' -f2)
   adb shell input swipe "$(( (X + X2) / 2 ))" "$(( (Y + Y2) / 2 ))" "$(( (X + X2) / 2 ))" "$(( (Y + Y2) / 2 ))" 900
 }
+# find_scroll_tap — hardened control locator (QA-DEF-006, backported from the
+# final driver): walks scroll positions with a fresh dump before every tap
+# attempt. Swipes over the live-spectrum area can be consumed by the
+# waveform, so a single blind scroll cannot be trusted.
+find_scroll_tap(){ # pattern attr [tries=4]
+  local P=$1 A=$2 tries=${3:-4} k
+  for k in $(seq 1 "$tries"); do
+    if python3 qa/ui_tap.py tap "$P" --"$A" >/dev/null 2>&1; then return 0; fi
+    if [ "$k" -eq 1 ] || [ "$k" -eq 3 ]; then scroll; else scrollup; fi
+    sleep 1
+  done
+  python3 qa/ui_tap.py tap "$P" --"$A" >/dev/null 2>&1
+}
 
 # --- verify-driven lifecycle helpers ---------------------------------------
 # Every action is VERIFIED against the real status pill ("در حال ضبط" /
@@ -92,14 +105,12 @@ stop_to_dialog(){ # tap stop (orb OR controls row), verify save dialog.
   return 1
 }
 pause_verify(){
-  has "^مکث$" desc || scroll
-  tap "^مکث$" desc || return 1
+  find_scroll_tap "^مکث$" desc || return 1
   scroll_top
   python3 qa/ui_tap.py wait "ضبط متوقف شده" 15 text
 }
 resume_verify(){
-  has "^ادامه ضبط$" desc || scroll
-  tap "^ادامه ضبط$" desc || return 1
+  find_scroll_tap "^ادامه ضبط$" desc || return 1
   scroll_top
   python3 qa/ui_tap.py wait "^در حال ضبط$" 25 text
 }
@@ -230,27 +241,28 @@ CANCEL_OK=0
 if start_rec; then
   sleep 3
   F1=$(count_audio_files)
-  for _k in 1 2; do
-    scroll
-    tap "^لغو ضبط$" text
-    if python3 qa/ui_tap.py wait "^لغو ضبط؟$" 8 text >/dev/null 2>&1; then
-      tap "^لغو و حذف$" text
-      sleep 2
-      F2=$(count_audio_files)
-      scroll_top
-      if python3 qa/ui_tap.py wait "آماده ضبط" 15 text >/dev/null 2>&1 && [ "$F2" -eq "$F1" ]; then
-        mark CANCEL-01 PASS "cancel during recording → confirm dialog → back to READY, no file written"
-        CANCEL_OK=1
-      else
-        mark CANCEL-01 FAIL "cancel confirm did not return to READY or a file appeared ($F1 → $F2)"
-        CANCEL_OK=1
-      fi
-      break
+  # QA-DEF-006: the controls row (with «لغو ضبط») sits below the live
+  # spectrum; swipes there can be consumed by the waveform — walk scroll
+  # positions with fresh dumps instead of one blind scroll.
+  if find_scroll_tap "^لغو ضبط$" text 5 && python3 qa/ui_tap.py wait "^لغو ضبط؟$" 8 text >/dev/null 2>&1; then
+    tap "^لغو و حذف$" text
+    sleep 2
+    F2=$(count_audio_files)
+    scroll_top
+    if python3 qa/ui_tap.py wait "آماده ضبط" 15 text >/dev/null 2>&1 && [ "$F2" -eq "$F1" ]; then
+      mark CANCEL-01 PASS "cancel during recording → confirm dialog → back to READY, no file written"
+      CANCEL_OK=1
+    else
+      mark CANCEL-01 FAIL "cancel confirm did not return to READY or a file appeared ($F1 → $F2)"
+      CANCEL_OK=1
     fi
-    scrollup
-  done
-  if [ "$CANCEL_OK" -eq 0 ]; then
+  else
     mark CANCEL-01 FAIL "لغو ضبط tap never opened the confirm dialog (لغو ضبط؟)"
+  fi
+  # state recovery: never let a stale live session poison the next phases
+  if ! python3 qa/ui_tap.py has "آماده ضبط" text >/dev/null 2>&1; then
+    adb shell am force-stop "$PKG"; sleep 1
+    adb shell am start -n "$ACT" >/dev/null 2>&1; sleep 6
   fi
 else
   mark CANCEL-01 BLOCKED "could not start a fresh take — cancel flow not verifiable this run"
