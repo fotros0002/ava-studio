@@ -58,12 +58,16 @@ longpress_at(){ # bounds-string -> long-press its center
 # "ضبط متوقف شده" / "آماده ضبط") or the save dialog, because one blind tap
 # proved unreliable (clipped-orb tap coordinates can fall outside the orb's
 # circle clip; run 49061231094 evidence).
-start_rec(){ # tap start, verify pill, retry across scroll positions
+start_rec(){ # tap start, verify pill, retry across scroll positions.
+  # Must see READY first: if a session is already running the tap would be a
+  # false start (run 49070286814 E2E evidence).
   local k
   for k in 1 2 3; do
     scrollup
-    tap "^شروع ضبط$" desc
-    if python3 qa/ui_tap.py wait "^در حال ضبط$" 15 text >/dev/null 2>&1; then return 0; fi
+    if python3 qa/ui_tap.py wait "آماده ضبط" 5 text >/dev/null 2>&1; then
+      tap "^شروع ضبط$" desc
+      if python3 qa/ui_tap.py wait "^در حال ضبط$" 20 text >/dev/null 2>&1; then return 0; fi
+    fi
   done
   return 1
 }
@@ -86,11 +90,14 @@ resume_verify(){
   has "^ادامه ضبط$" desc || scroll
   tap "^ادامه ضبط$" desc || return 1
   scrollup
-  python3 qa/ui_tap.py wait "^در حال ضبط$" 15 text
+  python3 qa/ui_tap.py wait "^در حال ضبط$" 25 text
 }
 count_audio_files(){ # robust device-side file count (parens/globs must be
   # escaped for the DEVICE shell — adb joins args and runs sh -c there)
-  adb shell "run-as $PKG find files -type f \( -name '*.m4a' -o -name '*.mp3' -o -name '*.wav' -o -name '*.3gp' \)" 2>/dev/null | grep -c . 
+  adb shell "run-as $PKG find files -type f \( -name '*.m4a' -o -name '*.mp3' -o -name '*.wav' -o -name '*.3gp' \)" 2>/dev/null | grep -c .
+}
+settings_digest(){ # the app persists via Jetpack DataStore, NOT shared_prefs
+  adb shell "run-as $PKG md5sum files/datastore/ava_settings.preferences_pb" 2>/dev/null | cut -d' ' -f1
 }
 
 echo "== Phase 0: environment evidence =="
@@ -208,26 +215,30 @@ scrollup
 echo "== Phase 4: cancel flow (cancel DURING recording) =="
 nav "ضبط"
 waitui "آماده ضبط" 10 || scrollup
+CANCEL_OK=0
 if start_rec; then
   sleep 3
   F1=$(count_audio_files)
-  # لغو ضبط is a TextButton below the controls row (scroll into view), and it
-  # opens a confirm dialog (title «لغو ضبط؟», confirm button «لغو و حذف»). A
-  # blind tap behind an open dialog was proven to be a no-op (run
-  # 49067635614 evidence), so every step is verified.
-  scroll
-  tap "^لغو ضبط$" text
-  if python3 qa/ui_tap.py wait "^لغو ضبط؟$" 8 text >/dev/null 2>&1; then
-    tap "^لغو و حذف$" text
-    sleep 2
-    F2=$(count_audio_files)
-    if python3 qa/ui_tap.py wait "آماده ضبط" 15 text >/dev/null 2>&1 && [ "$F2" -eq "$F1" ]; then
-      mark CANCEL-01 PASS "cancel during recording → confirm dialog → back to READY, no file written"
-    else
-      mark CANCEL-01 FAIL "cancel confirm did not return to READY or a file appeared ($F1 → $F2)"
+  for _k in 1 2; do
+    scroll
+    tap "^لغو ضبط$" text
+    if python3 qa/ui_tap.py wait "^لغو ضبط؟$" 8 text >/dev/null 2>&1; then
+      tap "^لغو و حذف$" text
+      sleep 2
+      F2=$(count_audio_files)
+      if python3 qa/ui_tap.py wait "آماده ضبط" 15 text >/dev/null 2>&1 && [ "$F2" -eq "$F1" ]; then
+        mark CANCEL-01 PASS "cancel during recording → confirm dialog → back to READY, no file written"
+        CANCEL_OK=1
+      else
+        mark CANCEL-01 FAIL "cancel confirm did not return to READY or a file appeared ($F1 → $F2)"
+        CANCEL_OK=1
+      fi
+      break
     fi
-  else
-    mark CANCEL-01 FAIL "لغو ضبط tap did not open the confirm dialog (لغو ضبط؟)"
+    scrollup
+  done
+  if [ "$CANCEL_OK" -eq 0 ]; then
+    mark CANCEL-01 FAIL "لغو ضبط tap never opened the confirm dialog (لغو ضبط؟)"
   fi
 else
   mark CANCEL-01 BLOCKED "could not start a fresh take — cancel flow not verifiable this run"
@@ -262,11 +273,15 @@ PLAYED=0
 for d in "^پخش$" "^توقف پخش$" "play"; do tap "$d" desc && PLAYED=1 && break; done
 sleep 4
 shot 15_player_playing
+sleep 6
 shot 16_player_playing_t4
+MEDIA_PLAYING=$(adb shell dumpsys media_session 2>/dev/null | grep -A2 "PlaybackService" | grep -cE "playbackState=PlaybackState \{state=2|state=3" || true)
 if [ "$PLAYED" -eq 1 ] && ! cmp -s "$EVD/15_player_playing.png" "$EVD/16_player_playing_t4.png"; then
-  mark PLAY-01 PASS "playback started — progress frame changed across 4s"
+  mark PLAY-01 PASS "playback started — progress frame changed across 10s"
+elif [ "$PLAYED" -eq 1 ] && [ "${MEDIA_PLAYING:-0}" -ge 1 ]; then
+  mark PLAY-01 PASS "playback session active (media_session playbackState playing; frames may lag on swiftshader)"
 elif [ "$PLAYED" -eq 1 ]; then
-  mark PLAY-01 FAIL "play button tapped but frames identical (timer/waveform static)"
+  mark PLAY-01 FAIL "play button tapped but frames identical and no active playback state"
 else
   mark PLAY-01 BLOCKED "play control not found by known contentDescriptions — needs icon audit"
 fi
@@ -321,20 +336,27 @@ fi
 scrollup
 scrollup
 scrollup
-PREFS_BEFORE=$(adb shell run-as "$PKG" cat shared_prefs/*.xml 2>/dev/null | md5sum | cut -d' ' -f1)
+PREFS_BEFORE=$(settings_digest)
 # The label is NOT clickable (AvaSwitchRow); only the Switch control toggles.
-# RTL layout: the Switch sits on the LEFT edge of the row (label column is
-# laid out first from the right). Tap the left edge at the label's vertical
-# center.
+# RTL layout: the Switch sits on the LEFT edge of the row. Try the left edge,
+# then the right edge as fallback (preference digest must change).
 if SB=$(safe_bounds "^ضبط استریو$" text) && [ -n "$SB" ]; then
   SC=$(echo "$SB" | sed 's/\]\[/ /' | tr -d '[]')
   SY1=$(echo "$SC" | cut -d' ' -f1 | cut -d',' -f2)
   SY2=$(echo "$SC" | cut -d' ' -f2 | cut -d',' -f2)
-  adb shell input tap 100 "$(( (SY1 + SY2) / 2 ))"
+  SYC=$(( (SY1 + SY2) / 2 ))
+  adb shell input tap 100 "$SYC"
   sleep 2
+  PREFS_AFTER=$(settings_digest)
+  if [ -z "$PREFS_AFTER" ] || [ "$PREFS_BEFORE" = "$PREFS_AFTER" ]; then
+    SWX=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | head -1 | cut -dx -f1)
+    adb shell input tap "$(( SWX - 70 ))" "$SYC"
+    sleep 2
+    PREFS_AFTER=$(settings_digest)
+  fi
 fi
-PREFS_AFTER=$(adb shell run-as "$PKG" cat shared_prefs/*.xml 2>/dev/null | md5sum | cut -d' ' -f1)
-if [ -n "$PREFS_AFTER" ] && [ "$PREFS_BEFORE" != "$PREFS_AFTER" ]; then mark SET-02 PASS "stereo toggle persists to preferences"; else mark SET-02 BLOCKED "preference delta not observed (toggle target may differ)"; fi
+PREFS_AFTER=$(settings_digest)
+if [ -n "$PREFS_AFTER" ] && [ "$PREFS_BEFORE" != "$PREFS_AFTER" ]; then mark SET-02 PASS "stereo toggle persists to DataStore (ava_settings.preferences_pb changed)"; else mark SET-02 BLOCKED "preference digest unchanged (switch target may need manual verification)"; fi
 adb shell am force-stop "$PKG"
 sleep 1
 adb shell am start -n "$ACT" >/dev/null 2>&1

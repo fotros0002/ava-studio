@@ -420,7 +420,11 @@ class RecorderEngine @Inject constructor(
     /** Cancels the current session and discards all recorded data. */
     fun cancel() {
         val current = _state.value
-        if (!RecordStateMachine.isLegal(current, RecordStateMachine.Command.CANCEL)) return
+        if (!RecordStateMachine.isLegal(current, RecordStateMachine.Command.CANCEL)) {
+            android.util.Log.i("AvaRecorder", "cancel() rejected in state=$current")
+            return
+        }
+        android.util.Log.i("AvaRecorder", "cancel() begin from state=$current")
         running = false
         paused = false
         // Guard guarantees Recording|Paused here, so entering STOPPING first
