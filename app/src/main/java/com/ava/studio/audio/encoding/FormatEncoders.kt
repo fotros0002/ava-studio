@@ -24,7 +24,7 @@ class WavStreamWriter(
         stream.write(header)
     }
 
-    fun encode(interleavedPcm: ShortArray, count: Int) {
+    override fun encode(interleavedPcm: ShortArray, count: Int) {
         if (count <= 0) return
         // count = samples per channel; a WAV stores every interleaved short.
         // BUGFIX (QA 2026-12-14): the split manager used to pass frames while
@@ -100,7 +100,7 @@ class AacStreamEncoder(
         const val MAX_INPUT_RETRIES = 40 // ~600ms worst case before giving up
     }
 
-    fun encode(interleavedPcm: ShortArray, samplesPerChannel: Int) {
+    override fun encode(interleavedPcm: ShortArray, samplesPerChannel: Int) {
         if (ended) return
         val frames = samplesPerChannel
         val byteSize = frames * channels * 2

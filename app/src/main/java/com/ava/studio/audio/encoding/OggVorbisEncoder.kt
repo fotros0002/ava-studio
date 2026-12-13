@@ -66,10 +66,10 @@ class StreamingOggEncoder(
     private var handle: Long = OggVorbisEncoder.nativeInit(sampleRateHz, channels, bitrateKbps)
     private val outBuffer = ByteArray(256 * 1024)
     val bytesWritten = AtomicLong(0)
-    val isValid: Boolean get() = handle != 0L
+    override val isValid: Boolean get() = handle != 0L
 
     @Synchronized
-    fun encode(interleavedPcm: ShortArray, samplesPerChannel: Int) {
+    override fun encode(interleavedPcm: ShortArray, samplesPerChannel: Int) {
         if (handle == 0L) throw IllegalStateException("OGG encoder not initialised")
         val written = OggVorbisEncoder.nativeEncode(handle, interleavedPcm, samplesPerChannel, outBuffer)
         if (written > 0) {
