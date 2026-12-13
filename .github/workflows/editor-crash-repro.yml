@@ -1,0 +1,92 @@
+name: AVA Editor Crash Repro (diagnostic — old build)
+
+# Diagnostic round for redesign task bug #6 (کرش منوی ویرایش):
+# runs the CURRENT RELEASED build (base branch qa/physical-device-final-20261213,
+# i.e. the code the user actually used), creates one recording, then opens the
+# ویرایش destination exactly like a user tapping it in the bottom menu.
+# Purpose: capture the REAL stacktrace + "before" screenshots of the old UI.
+on:
+  workflow_dispatch:
+  # Self-registration + one-shot trigger: runs when this workflow file itself
+  # is pushed to the redesign branch (path filter keeps it from re-running).
+  push:
+    branches:
+      - feat/recording-ui-redesign-20261214
+    paths:
+      - .github/workflows/editor-crash-repro.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ava-editor-crash-repro
+  cancel-in-progress: true
+
+jobs:
+  crash-repro:
+    name: Reproduce ویرایش crash on the released build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout OLD build (base of the redesign branch)
+        uses: actions/checkout@v4
+        with:
+          ref: qa/physical-device-final-20261213
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install native toolchain
+        run: sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -al /dev/kvm
+
+      - name: Build debug APK (old code)
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      # The repro logic lives on the redesign branch (this checkout is the OLD
+      # build source); pull the script + helper from the redesign head.
+      - name: Fetch repro script from the redesign branch
+        run: |
+          git fetch --depth=1 origin feat/recording-ui-redesign-20261214
+          git show FETCH_HEAD:qa/crash_repro.sh > qa/crash_repro.sh
+          git show FETCH_HEAD:qa/ui_tap.py > qa/ui_tap.py
+          chmod +x qa/crash_repro.sh qa/ui_tap.py
+
+      - name: Reproduce the editor crash on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
+          disable-animations: true
+          script: |
+            adb devices -l
+            bash qa/crash_repro.sh
+
+      - name: Upload crash-repro evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editor-crash-repro-${{ github.run_id }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: app/build/crash-repro/**

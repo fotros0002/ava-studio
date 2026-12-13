@@ -41,7 +41,8 @@ data class PlayerUiState(
     val muted: Boolean = false,
     val volume: Float = 1f,
     val current: Recording? = null,
-    val items: List<Recording> = emptyList()
+    val items: List<Recording> = emptyList(),
+    val error: String? = null
 ) {
     val bookmarks: List<Bookmark> get() = current?.bookmarks ?: emptyList()
     val hasPrev: Boolean get() = items.indexOfFirst { it.id == current?.id } > 0
@@ -70,57 +71,59 @@ class PlayerViewModel @Inject constructor(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var loadedIds: List<String>? = null
 
+    // Redesign 2026-12-14 (bug #4): opening the detail page from a list row must
+    // PLAY IMMEDIATELY — the two-step flow (open page, then tap play) is gone.
+    // Only the FIRST load that targets the requested recording auto-plays;
+    // later re-syncs (deletes, favorites) never restart playback.
+    private var autoPlayPending: Boolean = targetId != null
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) = refreshUi()
         override fun onPlaybackStateChanged(playbackState: Int) = refreshUi()
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshUi()
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = refreshUi()
+
+        // QA fix: a missing/corrupt file used to fail silently.
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            _ui.value = _ui.value.copy(
+                error = "پخش این فایل ناموفق بود؛ فایل ممکن است حذف یا خراب شده باشد"
+            )
+            refreshUi()
+        }
     }
 
     init {
-        viewModelScope.launch(Dispatchers.Main) {
-            val future = MediaController.Builder(
-                appContext,
-                SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
-            ).buildAsync()
-            controllerFuture = future
-            try {
-                val c = future.get()
+        // BUG-003 (device-QA finding, run 49061231094): the old code called
+        // future.get() on Dispatchers.Main. The MediaController handshake needs
+        // the app main thread (and PlaybackService's callbacks run there too),
+        // so blocking on the future froze the main thread until the system
+        // gave up: "ANR ... executing service PlaybackService, waited 20001ms".
+        // Resolve the future OFF the main thread, then do the controller wiring
+        // on Main.
+        val future = MediaController.Builder(
+            appContext,
+            SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
+        ).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            val c = try { future.get() } catch (_: Exception) { null }
+            viewModelScope.launch(Dispatchers.Main) {
+                if (c == null) {
+                    _ui.value = _ui.value.copy(ready = false)
+                    return@launch
+                }
                 controller = c
                 c.addListener(playerListener)
                 loadedIds = null
+                // PLAY-02 fix: sync the playlist the moment the controller is
+                // connected — previously a list emitted before this point was
+                // skipped forever and the player stayed empty (silent playback).
+                syncPlaylistIfNeeded()
                 refreshUi()
-            } catch (_: Exception) {
-                _ui.value = _ui.value.copy(ready = false)
             }
-        }
-
-        // Playlist synchronization
+        }, { it.run() })
         viewModelScope.launch(Dispatchers.Main) {
-            recordings.collect { list ->
-                val c = controller ?: return@collect
-                val ids = list.map { it.id }
-                if (ids != loadedIds && list.isNotEmpty()) {
-                    loadedIds = ids
-                    val startIndex = list.indexOfFirst { it.id == targetId }
-                        .takeIf { it >= 0 } ?: 0
-                    val mediaItems = list.map { rec ->
-                        MediaItem.Builder()
-                            .setUri(android.net.Uri.fromFile(File(rec.filePath)))
-                            .setMediaId(rec.id)
-                            .setMediaMetadata(
-                                MediaMetadata.Builder()
-                                    .setTitle(rec.title)
-                                    .setArtist("AVA Studio")
-                                    .build()
-                            )
-                            .build()
-                    }
-                    c.setMediaItems(mediaItems, startIndex, 0)
-                    c.prepare()
-                    refreshUi()
-                }
-            }
+            recordings.collect { syncPlaylistIfNeeded() }
         }
 
         // Position ticker
@@ -128,6 +131,62 @@ class PlayerViewModel @Inject constructor(
             while (true) {
                 refreshUi()
                 delay(300)
+            }
+        }
+    }
+
+    /**
+     * PLAY-02 fix: the single playlist-sync entry point, safe to call from both
+     * the controller-connected path and the recordings collector. Decisions are
+     * delegated to the pure [PlaylistSync] planner (unit-tested race scenarios).
+     */
+    private fun syncPlaylistIfNeeded() {
+        val c = controller ?: return
+        val list = recordings.value
+        val plan = PlaylistSync.plan(
+            controllerReady = true,
+            loadedIds = loadedIds,
+            listIds = list.map { it.id },
+            currentId = c.currentMediaItem?.mediaId,
+            targetId = targetId
+        )
+        when (plan.action) {
+            PlaylistSync.Action.NONE -> return
+            PlaylistSync.Action.CLEAR -> {
+                loadedIds = emptyList()
+                c.stop()
+                c.clearMediaItems()
+                refreshUi()
+            }
+            PlaylistSync.Action.SET_ITEMS -> {
+                val firstLoad = loadedIds == null
+                loadedIds = list.map { it.id }
+                val resumePosition = c.currentPosition.coerceAtLeast(0)
+                val mediaItems = list.map { rec ->
+                    MediaItem.Builder()
+                        .setUri(android.net.Uri.fromFile(File(rec.filePath)))
+                        .setMediaId(rec.id)
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(rec.title)
+                                .setArtist("AVA Studio")
+                                .build()
+                        )
+                        .build()
+                }
+                c.setMediaItems(
+                    mediaItems,
+                    plan.startIndex.coerceIn(0, list.size - 1),
+                    if (plan.keepCurrent) resumePosition else 0
+                )
+                c.prepare()
+                if (autoPlayPending && firstLoad && !plan.keepCurrent &&
+                    list.getOrNull(plan.startIndex)?.id == targetId
+                ) {
+                    c.play()
+                }
+                autoPlayPending = false
+                refreshUi()
             }
         }
     }
@@ -152,8 +211,13 @@ class PlayerViewModel @Inject constructor(
             muted = c.volume == 0f,
             volume = c.volume,
             current = current,
-            items = list
+            items = list,
+            error = _ui.value.error
         )
+    }
+
+    fun dismissError() {
+        _ui.value = _ui.value.copy(error = null)
     }
 
     private fun player(): MediaController? = controller

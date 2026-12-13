@@ -13,7 +13,7 @@ class WavStreamWriter(
     private val file: File,
     private val sampleRateHz: Int,
     private val channels: Int
-) : AutoCloseable {
+) : StreamingAudioEncoder {
 
     private val stream: OutputStream = FileOutputStream(file)
     private var dataBytes = 0L
@@ -24,10 +24,15 @@ class WavStreamWriter(
         stream.write(header)
     }
 
-    fun encode(interleavedPcm: ShortArray, count: Int) {
+    override fun encode(interleavedPcm: ShortArray, count: Int) {
         if (count <= 0) return
-        val bytes = ByteArray(count * 2)
-        for (i in 0 until count) {
+        // count = samples per channel; a WAV stores every interleaved short.
+        // BUGFIX (QA 2026-12-14): the split manager used to pass frames while
+        // the recorder passed raw shorts — stereo WAV splits silently wrote
+        // half the samples. The shared contract fixes the semantics: frames.
+        val shorts = count * channels
+        val bytes = ByteArray(shorts * 2)
+        for (i in 0 until shorts) {
             bytes[2 * i] = (interleavedPcm[i].toInt() and 0xFF).toByte()
             bytes[2 * i + 1] = ((interleavedPcm[i].toInt() shr 8) and 0xFF).toByte()
         }
@@ -36,7 +41,9 @@ class WavStreamWriter(
     }
 
     override fun close() {
-        stream.flush()
+        // The FileOutputStream must be closed BEFORE patching the RIFF header
+        // (QA fix: the stream used to leak — one FD per recording).
+        stream.close()
         val totalDataLen = 36 + dataBytes
         val byteRate = sampleRateHz * channels * 2
         val h = java.io.RandomAccessFile(file, "rw")
@@ -72,7 +79,7 @@ class AacStreamEncoder(
     private val sampleRateHz: Int,
     private val channels: Int,
     bitrateKbps: Int
-) : AutoCloseable {
+) : StreamingAudioEncoder {
 
     private val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).apply {
         val fmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRateHz, channels)
@@ -89,25 +96,48 @@ class AacStreamEncoder(
     private val info = MediaCodec.BufferInfo()
     private var ended = false
 
-    fun encode(interleavedPcm: ShortArray, samplesPerChannel: Int) {
+    private companion object {
+        const val MAX_INPUT_RETRIES = 40 // ~600ms worst case before giving up
+    }
+
+    override fun encode(interleavedPcm: ShortArray, samplesPerChannel: Int) {
         if (ended) return
         val frames = samplesPerChannel
-        val inputIndex = codec.dequeueInputBuffer(10_000L)
-        if (inputIndex >= 0) {
-            val buffer = codec.getInputBuffer(inputIndex)!!
-            buffer.clear()
-            val shortBuf = buffer.asShortBuffer()
-            shortBuf.put(interleavedPcm, 0, frames * channels)
-            val ptsUs = framesFed * 1_000_000L / sampleRateHz
-            framesFed += frames
-            codec.queueInputBuffer(inputIndex, 0, frames * channels * 2, ptsUs, 0)
+        val byteSize = frames * channels * 2
+        // QA fix: when the codec is momentarily busy the input buffer used to be
+        // dropped silently, losing real audio. Retry (bounded) until queued.
+        var inputIndex = codec.dequeueInputBuffer(10_000L)
+        var attempts = 0
+        while (inputIndex < 0 && attempts < MAX_INPUT_RETRIES) {
+            Thread.sleep(5)
+            attempts++
+            inputIndex = codec.dequeueInputBuffer(10_000L)
         }
+        if (inputIndex < 0) {
+            throw IllegalStateException("AAC codec input starved (no buffer in ${attempts * 10}ms)")
+        }
+        val buffer = codec.getInputBuffer(inputIndex)!!
+        if (byteSize > buffer.capacity()) {
+            throw IllegalStateException("PCM chunk larger than codec input buffer")
+        }
+        buffer.clear()
+        val shortBuf = buffer.asShortBuffer()
+        shortBuf.put(interleavedPcm, 0, frames * channels)
+        val ptsUs = framesFed * 1_000_000L / sampleRateHz
+        framesFed += frames
+        codec.queueInputBuffer(inputIndex, 0, byteSize, ptsUs, 0)
         drain(false)
     }
 
     fun flush() {
         if (ended) return
-        val inputIndex = codec.dequeueInputBuffer(50_000L)
+        var inputIndex = codec.dequeueInputBuffer(50_000L)
+        var attempts = 0
+        while (inputIndex < 0 && attempts < MAX_INPUT_RETRIES) {
+            Thread.sleep(5)
+            attempts++
+            inputIndex = codec.dequeueInputBuffer(50_000L)
+        }
         if (inputIndex >= 0) {
             codec.queueInputBuffer(
                 inputIndex, 0, 0,
@@ -165,7 +195,9 @@ object StreamEncoderFactory {
         sampleRateHz: Int,
         channels: Int,
         bitrateKbps: Int
-    ): AutoCloseable = when (format) {
+    ): StreamingAudioEncoder = when (format) {
+        com.ava.studio.domain.model.AudioFormat.OGG ->
+            StreamingOggEncoder(file.outputStream(), sampleRateHz, channels, bitrateKbps)
         com.ava.studio.domain.model.AudioFormat.MP3 ->
             StreamingMp3Encoder(file.outputStream(), sampleRateHz, channels, bitrateKbps)
         com.ava.studio.domain.model.AudioFormat.WAV ->
@@ -173,4 +205,18 @@ object StreamEncoderFactory {
         com.ava.studio.domain.model.AudioFormat.M4A ->
             AacStreamEncoder(file, sampleRateHz, channels, bitrateKbps)
     }
+}
+
+/**
+ * Common streaming-encoder contract (task requirement): the split manager and
+ * the recorder call any format encoder through this single interface, so
+ * adding a new format only means one new implementation + one factory branch.
+ * Input: interleaved PCM16; output: encoded bytes streamed to the target.
+ */
+interface StreamingAudioEncoder : AutoCloseable {
+    /** @param interleavedPcm frames * channels samples; @param samplesPerChannel frames */
+    fun encode(interleavedPcm: ShortArray, samplesPerChannel: Int)
+
+    /** False when the native encoder failed to initialise (MP3/OGG); others are always valid. */
+    val isValid: Boolean get() = true
 }

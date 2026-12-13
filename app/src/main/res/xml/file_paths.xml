@@ -2,4 +2,5 @@
 <paths>
     <files-path name="recordings" path="recordings/" />
     <cache-path name="temp" path="temp/" />
+    <files-path name="audio_splits" path="audio_splits/" />
 </paths>

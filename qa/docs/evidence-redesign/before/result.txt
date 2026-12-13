@@ -1,0 +1,4 @@
+launched pid=2450
+archive_files=1
+pid_after_editor_tap=
+CRASH REPRODUCED: process died after opening ویرایش

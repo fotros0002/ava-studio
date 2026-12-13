@@ -1,0 +1,2 @@
+2abe8ac0252e5bd4c41d7f166e7b0e6a8cb5432b886a51b4fc0c114a1a87eda2  app/build/outputs/apk/debug/app-debug.apk
+commit=50b41bf42ecd5b64fd6c86b1ac5acaea2ff152e7

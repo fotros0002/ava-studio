@@ -2,8 +2,6 @@ package com.ava.studio.audio.editor
 
 import android.content.Context
 import com.ava.studio.audio.encoding.StreamEncoderFactory
-import com.ava.studio.audio.encoding.StreamingMp3Encoder
-import com.ava.studio.audio.encoding.WavStreamWriter
 import com.ava.studio.audio.processing.AudioDecoder
 import com.ava.studio.data.files.AudioFileManager
 import com.ava.studio.domain.model.AudioFormat as OutputFormat
@@ -74,15 +72,10 @@ class EditorEngine @Inject constructor(
         ).also { data = it }
     }
 
-    private fun pushUndo() {
-        data?.let { undoStack.addLast(it.segments) }
-        if (undoStack.size > 50) undoStack.removeFirst()
-        redoStack.clear()
-    }
-
     private fun commit(segments: List<Segment>): EditorData? {
         val d = data ?: return null
         val valid = segments.filter { it.endSample > it.startSample }
+        if (valid == d.segments) return null
         return d.copy(segments = valid).also {
             data = it
             undoStack.addLast(d.segments)
@@ -92,47 +85,33 @@ class EditorEngine @Inject constructor(
 
     fun trimStart(startMs: Long): EditorData? {
         val d = data ?: return null
+        if (d.segments.isEmpty()) return null
         val start = sampleOf(startMs, d.sampleRate)
-        val last = d.segments.last()
-        return commit(listOf(Segment(start, last.endSample)))
+        // Clip every kept segment independently; cut regions must never come back.
+        return commit(clipSegmentsStart(d.segments, start))
     }
 
     fun trimEnd(endMs: Long): EditorData? {
         val d = data ?: return null
+        if (d.segments.isEmpty()) return null
         val end = sampleOf(endMs, d.sampleRate)
-        val first = d.segments.first()
-        return commit(listOf(Segment(first.startSample, end)))
+        return commit(clipSegmentsEnd(d.segments, end))
     }
 
     fun cutSelection(startMs: Long, endMs: Long): EditorData? {
         val d = data ?: return null
+        if (d.segments.isEmpty()) return null
         val s = sampleOf(startMs, d.sampleRate)
         val e = sampleOf(endMs, d.sampleRate)
         if (e <= s) return null
-        val out = mutableListOf<Segment>()
-        d.segments.forEach { seg ->
-            if (seg.endSample <= s || seg.startSample >= e) {
-                out.add(seg)
-            } else {
-                if (seg.startSample < s) out.add(Segment(seg.startSample, s))
-                if (seg.endSample > e) out.add(Segment(e, seg.endSample))
-            }
-        }
-        return commit(out)
+        return commit(cutSegments(d.segments, s, e))
     }
 
     fun splitAt(playheadMs: Long): EditorData? {
         val d = data ?: return null
+        if (d.segments.isEmpty()) return null
         val p = sampleOf(playheadMs, d.sampleRate)
-        val out = mutableListOf<Segment>()
-        var split = false
-        d.segments.forEach { seg ->
-            if (!split && p > seg.startSample + 1 && p < seg.endSample - 1) {
-                out.add(Segment(seg.startSample, p))
-                out.add(Segment(p, seg.endSample))
-                split = true
-            } else out.add(seg)
-        }
+        val (split, out) = splitSegments(d.segments, p)
         return if (split) commit(out) else null
     }
 
@@ -155,6 +134,63 @@ class EditorEngine @Inject constructor(
         return d.segments.sumOf { it.endSample - it.startSample } * 1000L / d.sampleRate
     }
 
+    /** Pure segment operations (unit-tested): used by the edit commands above. */
+    companion object {
+
+        /** Keeps everything from [startSample] onward, clipping each kept segment. */
+        fun clipSegmentsStart(
+            segments: List<Segment>,
+            startSample: Long
+        ): List<Segment> = segments.mapNotNull { seg ->
+            val s = max(seg.startSample, startSample)
+            if (seg.endSample > s) Segment(s, seg.endSample) else null
+        }
+
+        /** Keeps everything before [endSample], clipping each kept segment. */
+        fun clipSegmentsEnd(
+            segments: List<Segment>,
+            endSample: Long
+        ): List<Segment> = segments.mapNotNull { seg ->
+            val e = min(seg.endSample, endSample)
+            if (e > seg.startSample) Segment(seg.startSample, e) else null
+        }
+
+        /** Removes the [startSample, endSample) range from every kept segment. */
+        fun cutSegments(
+            segments: List<Segment>,
+            startSample: Long,
+            endSample: Long
+        ): List<Segment> {
+            val out = mutableListOf<Segment>()
+            segments.forEach { seg ->
+                if (seg.endSample <= startSample || seg.startSample >= endSample) {
+                    out.add(seg)
+                } else {
+                    if (seg.startSample < startSample) out.add(Segment(seg.startSample, startSample))
+                    if (seg.endSample > endSample) out.add(Segment(endSample, seg.endSample))
+                }
+            }
+            return out
+        }
+
+        /** Splits the segment containing [sample] into two at that point. */
+        fun splitSegments(
+            segments: List<Segment>,
+            sample: Long
+        ): Pair<Boolean, List<Segment>> {
+            val out = mutableListOf<Segment>()
+            var split = false
+            segments.forEach { seg ->
+                if (!split && sample > seg.startSample + 1 && sample < seg.endSample - 1) {
+                    out.add(Segment(seg.startSample, sample))
+                    out.add(Segment(sample, seg.endSample))
+                    split = true
+                } else out.add(seg)
+            }
+            return split to out
+        }
+    }
+
     /** True export: reads PCM ranges and streams them into a fresh encoded file. */
     suspend fun export(
         format: OutputFormat,
@@ -162,6 +198,9 @@ class EditorEngine @Inject constructor(
         title: String
     ): StoppedRecording? = withContext(Dispatchers.IO) {
         val d = data ?: return@withContext null
+        // Nothing selected to export: refuse instead of producing an empty file.
+        val keptFrames = d.segments.sumOf { it.endSample - it.startSample }
+        if (keptFrames <= 0) return@withContext null
         val outFile = fileManager.newTempFile(format)
         val encoder = StreamEncoderFactory.create(outFile, format, d.sampleRate, d.channels, bitrateKbps)
         val blockFrames = 8192
@@ -189,23 +228,18 @@ class EditorEngine @Inject constructor(
                                 ((buffer[2 * j + 1].toInt() and 0xFF) shl 8)).toShort())
                             j++
                         }
-                        when (encoder) {
-                            is StreamingMp3Encoder -> encoder.encode(shorts, framesRead)
-                            is WavStreamWriter -> encoder.encode(shorts, n)
-                            else -> (encoder as? com.ava.studio.audio.encoding.AacStreamEncoder)
-                                ?.encode(shorts, framesRead)
-                        }
+                        // Shared contract: every format encoder takes per-channel frames.
+                        // (Previously the else-branch only matched AAC — an OGG export
+                        // would have silently written zero audio bytes.)
+                        encoder.encode(shorts, framesRead)
                         fileOffset += framesRead * d.channels * 2
                         remaining -= framesRead
                     }
                 }
             }
         } finally {
-            when (encoder) {
-                is StreamingMp3Encoder -> encoder.close()
-                is WavStreamWriter -> encoder.close()
-                else -> (encoder as? com.ava.studio.audio.encoding.AacStreamEncoder)?.close()
-            }
+            runCatching { encoder.close() }
+                .onFailure { t -> android.util.Log.w("AvaEditor", "encoder close failed", t) }
         }
         if (!outFile.exists() || outFile.length() == 0L) return@withContext null
         StoppedRecording(

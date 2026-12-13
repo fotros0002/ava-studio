@@ -19,10 +19,14 @@ import com.ava.studio.domain.repository.RecordingRepository
 import com.ava.studio.domain.repository.SettingsRepository
 import com.ava.studio.domain.usecase.DeleteRecordingsUseCase
 import com.ava.studio.domain.usecase.SaveRecordingUseCase
+import androidx.media3.common.AudioAttributes as ExoAudioAttributes
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.ava.studio.domain.model.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -57,6 +61,9 @@ class DashboardViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, RecordSettings())
 
     val recordings: StateFlow<List<Recording>> = recordingRepository.observeRecordings()
+        // Keep the dashboard's Recent Recordings deterministic even if a repository
+        // implementation changes its SQL ordering: newest saved item is always first.
+        .map { items -> items.sortedByDescending(Recording::createdAt) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val storage: StateFlow<StorageStats> = recordings
@@ -66,23 +73,105 @@ class DashboardViewModel @Inject constructor(
     private val _micName = MutableStateFlow(detectedMicName())
     val micName: StateFlow<String> = _micName.asStateFlow()
 
+    /** Redesign 2026-12-14: header theme toggle (SYSTEM → LIGHT → DARK). */
+    val themeMode: StateFlow<ThemeMode> = settingsRepository.themeMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.SYSTEM)
+
+    fun cycleTheme() {
+        val next = when (themeMode.value) {
+            ThemeMode.SYSTEM -> ThemeMode.LIGHT
+            ThemeMode.LIGHT -> ThemeMode.DARK
+            ThemeMode.DARK -> ThemeMode.SYSTEM
+        }
+        viewModelScope.launch { settingsRepository.setThemeMode(next) }
+    }
+
+    // ---- inline preview player (Recent Recordings — bug #4 fix) ----
+    // Tapping Play on a recent-recording row plays/pauses right there, without
+    // leaving the screen. Tapping the title/waveform opens the player detail
+    // page instead (which auto-plays) — the two-step play flow is gone.
+
+    private var inlinePlayer: ExoPlayer? = null
+    private val _inlinePlayingId = MutableStateFlow<String?>(null)
+    val inlinePlayingId: StateFlow<String?> = _inlinePlayingId.asStateFlow()
+    private val _inlineIsPlaying = MutableStateFlow(false)
+    val inlineIsPlaying: StateFlow<Boolean> = _inlineIsPlaying.asStateFlow()
+
+    private val inlineListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _inlineIsPlaying.value = isPlaying
+        }
+    }
+
+    private fun ensureInlinePlayer(): ExoPlayer =
+        inlinePlayer ?: ExoPlayer.Builder(appContext).build().also {
+            it.setAudioAttributes(
+                ExoAudioAttributes.Builder()
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                true // respect audio focus so a call/other app pauses the preview
+            )
+            it.addListener(inlineListener)
+            inlinePlayer = it
+        }
+
+    /** Inline play/pause toggle on the row itself (bug #4). */
+    fun toggleInline(rec: Recording) {
+        val p = ensureInlinePlayer()
+        if (_inlinePlayingId.value == rec.id) {
+            if (p.isPlaying) p.pause() else p.play()
+        } else {
+            p.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(File(rec.filePath))))
+            p.prepare()
+            p.play()
+            _inlinePlayingId.value = rec.id
+        }
+    }
+
+    /** Stop inline preview (called before opening the detail page). */
+    fun stopInline() {
+        inlinePlayer?.stop()
+        _inlinePlayingId.value = null
+        _inlineIsPlaying.value = false
+    }
+
     private var previewPlayer: ExoPlayer? = null
 
     fun refreshMic() {
         _micName.value = detectedMicName()
     }
 
+    /**
+     * UX-01 fix: engine.start() builds AudioRecord and the encoder (MediaCodec
+     * configure/start for M4A can take 100+ ms on slow devices). It used to run
+     * on the main thread; now it runs on the Default dispatcher while the
+     * engine reports the honest PREPARING state to the UI.
+     */
     fun startRecording() {
-        if (engine.start(settings.value)) {
-            RecordingService.start(appContext)
-            refreshMic()
+        viewModelScope.launch(Dispatchers.Default) {
+            if (engine.start(settings.value)) {
+                RecordingService.start(appContext)
+                refreshMic()
+            }
         }
     }
 
     fun pauseRecording() = engine.pause()
     fun resumeRecording() = engine.resume()
-    fun stopRecording() = engine.stop()
-    fun cancelRecording() = engine.cancel()
+
+    /**
+     * QA fix: stop() joins the worker thread and finalizes the encoded file;
+     * running that on the main thread caused jank/ANR risk for long recordings.
+     */
+    fun stopRecording() {
+        viewModelScope.launch(Dispatchers.Default) { engine.stop() }
+    }
+
+    fun cancelRecording() {
+        viewModelScope.launch(Dispatchers.Default) { engine.cancel() }
+    }
+
     fun addBookmark() = engine.addBookmark()
     fun dismissError() = engine.dismissError()
 
@@ -98,12 +187,26 @@ class DashboardViewModel @Inject constructor(
                 peaks = stopped.peaks
             )
             engine.consumeStopped()
+            // UX-03 fix: saving used to close the dialog with no confirmation —
+            // the user could never tell whether the take actually landed in the
+            // archive. A Toast fires only AFTER the use case completed (file
+            // copied + DB row inserted), so the message is always truthful.
+            android.widget.Toast.makeText(
+                appContext,
+                "«$title» در آرشیو ذخیره شد",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
         }
     }
 
     fun discardRecording() {
         lastStopped.value?.let { File(it.tempPath).delete() }
         engine.consumeStopped()
+    }
+
+    /** Redesign 2026-12-14: delete straight from the Recent Recordings menu. */
+    fun deleteRecording(id: String) {
+        viewModelScope.launch { deleteRecordingsUseCase(listOf(id)) }
     }
 
     fun playPreview(path: String) {
@@ -137,6 +240,8 @@ class DashboardViewModel @Inject constructor(
     override fun onCleared() {
         previewPlayer?.release()
         previewPlayer = null
+        inlinePlayer?.release()
+        inlinePlayer = null
         super.onCleared()
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -456,7 +457,14 @@ private fun RecordingChooser(viewModel: EditorViewModel) {
     } else {
         Text("یک فایل برای ویرایش انتخاب کنید", style = MaterialTheme.typography.titleMedium, color = colors.text)
         Spacer(Modifier.height(8.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Redesign 2026-12-14 (editor-crash hardening): this LazyColumn lives
+        // inside a verticalScroll Column — unbounded max height here is the
+        // crash pattern reported for the ویرایش destination. Give the list a
+        // bounded height so it never has to measure with infinite constraints.
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.heightIn(max = 420.dp)
+        ) {
             items(recordings, key = { it.id }) { rec ->
                 PanelCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically,

@@ -3,6 +3,7 @@ package com.ava.studio.feature.settings
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -53,7 +55,8 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    showBack: Boolean = true
 ) {
     val colors = avaColors()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -74,15 +77,26 @@ fun SettingsScreen(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri -> uri?.let(viewModel::exportArchive) }
 
-    LaunchedEffect(message) { message?.let { viewModel.consumeMessage() } }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(message) {
+        // QA fix: messages were consumed without ever being displayed.
+        message?.let {
+            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+            viewModel.consumeMessage()
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = "بازگشت", tint = colors.text)
+            if (showBack) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "بازگشت", tint = colors.text)
+                }
+            } else {
+                Spacer(Modifier.size(48.dp))
             }
             Text("تنظیمات", style = MaterialTheme.typography.headlineSmall, color = colors.text)
         }
@@ -124,7 +138,10 @@ fun SettingsScreen(
             SectionHeader("ضبط صدا")
             Spacer(Modifier.height(10.dp))
             Text("فرمت خروجی", style = MaterialTheme.typography.titleSmall, color = colors.text)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 AudioFormat.entries.forEach { format ->
                     FilterChip(
                         selected = settings.format == format,
