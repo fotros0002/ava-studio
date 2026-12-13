@@ -14,6 +14,7 @@ import androidx.core.content.FileProvider
 import com.ava.studio.audio.processing.AudioDecoder
 import com.ava.studio.audio.processing.AudioSplitManager
 import com.ava.studio.data.files.AudioFileManager
+import com.ava.studio.domain.model.AudioFormat
 import com.ava.studio.domain.model.LibraryOps
 import com.ava.studio.domain.model.LibraryState
 import com.ava.studio.domain.model.Recording
@@ -73,8 +74,17 @@ class RecordingsViewModel @Inject constructor(
     private val _pendingShare = MutableStateFlow<Recording?>(null)
     val pendingShare: StateFlow<Recording?> = _pendingShare.asStateFlow()
 
-    private val _splitFiles = MutableStateFlow<List<File>>(emptyList())
-    val splitFiles: StateFlow<List<File>> = _splitFiles.asStateFlow()
+    private val _splitParts = MutableStateFlow<List<AudioSplitManager.Part>>(emptyList())
+    val splitParts: StateFlow<List<AudioSplitManager.Part>> = _splitParts.asStateFlow()
+
+    /** 0f..1f while a split is running, null when idle. */
+    private val _splitProgress = MutableStateFlow<Float?>(null)
+    val splitProgress: StateFlow<Float?> = _splitProgress.asStateFlow()
+
+    // Part preview player for the split picker (audition each part before sharing)
+    private var partPlayer: ExoPlayer? = null
+    private val _previewPath = MutableStateFlow<String?>(null)
+    val previewPath: StateFlow<String?> = _previewPath.asStateFlow()
 
     private val _pendingExportTitle = MutableStateFlow<Recording?>(null)
     val pendingExport: StateFlow<Recording?> = _pendingExportTitle.asStateFlow()
@@ -132,6 +142,8 @@ class RecordingsViewModel @Inject constructor(
     override fun onCleared() {
         inlinePlayer?.release()
         inlinePlayer = null
+        partPlayer?.release()
+        partPlayer = null
         super.onCleared()
     }
 
@@ -271,21 +283,61 @@ class RecordingsViewModel @Inject constructor(
     }
 
     /** Decode once, split on exact PCM frame boundaries, and keep parts in app storage. */
-    fun splitForShare(rec: Recording, segmentMinutes: Int) {
+    fun splitForShare(
+        rec: Recording,
+        segmentMinutes: Int,
+        format: AudioFormat = AudioFormat.OGG,
+        bitrateKbps: Int = AudioSplitManager.DEFAULT_BITRATE_KBPS
+    ) {
         if (_busy.value) return
         viewModelScope.launch {
             _busy.value = true
-            _splitFiles.value = emptyList()
+            _splitProgress.value = 0f
+            _splitParts.value = emptyList()
             try {
-                val parts = splitManager.splitToMp3(rec, segmentMinutes * 60_000L)
-                _splitFiles.value = parts.map { it.file }
-                _message.value = "فایل به ${parts.size} قطعه MP3 تقسیم شد؛ قطعات آماده انتخاب و اشتراک‌گذاری هستند"
+                val parts = splitManager.splitToParts(
+                    rec, segmentMinutes * 60_000L, format, bitrateKbps
+                ) { p -> _splitProgress.value = p }
+                _splitParts.value = parts
+                _message.value =
+                    "فایل به ${parts.size} قطعه ${format.displayName} تقسیم شد؛ قطعات آماده انتخاب و اشتراک‌گذاری هستند"
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 _message.value = "تقطیع صوت انجام نشد: ${t.message ?: "خطای نامشخص"}"
             } finally {
                 _busy.value = false
+                _splitProgress.value = null
             }
         }
+    }
+
+    /** Audition one generated part before sharing (tap toggles). */
+    fun togglePartPreview(file: File) {
+        if (_previewPath.value == file.absolutePath) {
+            partPlayer?.stop()
+            _previewPath.value = null
+            return
+        }
+        val p = partPlayer ?: ExoPlayer.Builder(appContext).build().also {
+            it.setAudioAttributes(
+                ExoAudioAttributes.Builder()
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                true
+            )
+            partPlayer = it
+        }
+        p.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(file)))
+        p.prepare()
+        p.play()
+        _previewPath.value = file.absolutePath
+    }
+
+    fun stopPartPreview() {
+        partPlayer?.stop()
+        _previewPath.value = null
     }
 
     /** Share chosen parts as an ordered ACTION_SEND_MULTIPLE payload. */
@@ -303,8 +355,12 @@ class RecordingsViewModel @Inject constructor(
                         appContext, "${appContext.packageName}.fileprovider", file
                     )
                 }
+                // MIME must match the real codec of the parts (audio/ogg for
+                // Vorbis parts, audio/mpeg for MP3) — extension and content agree.
+                val format = AudioFormat.fromExtension(existing.first().extension)
+                    ?: AudioFormat.MP3
                 val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                    type = "audio/mpeg"
+                    type = format.mimeType
                     putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                     putExtra(Intent.EXTRA_TITLE, "AVA Studio - audio parts")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCut
@@ -72,12 +74,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ava.studio.audio.processing.SplitMath
 import com.ava.studio.core.common.TimeUtils
 import com.ava.studio.core.designsystem.ConfirmDialog
 import com.ava.studio.core.designsystem.EmptyState
 import com.ava.studio.core.designsystem.PanelCard
 import com.ava.studio.core.designsystem.TextInputDialog
 import com.ava.studio.core.designsystem.avaColors
+import com.ava.studio.domain.model.AudioFormat
 import com.ava.studio.domain.model.Recording
 import com.ava.studio.domain.model.RecordingFilter
 import com.ava.studio.domain.model.RecordingSort
@@ -98,7 +102,9 @@ fun RecordingsScreen(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val pendingExport by viewModel.pendingExport.collectAsStateWithLifecycle()
     val pendingShare by viewModel.pendingShare.collectAsStateWithLifecycle()
-    val splitFiles by viewModel.splitFiles.collectAsStateWithLifecycle()
+    val splitParts by viewModel.splitParts.collectAsStateWithLifecycle()
+    val splitProgress by viewModel.splitProgress.collectAsStateWithLifecycle()
+    val previewPath by viewModel.previewPath.collectAsStateWithLifecycle()
     val inlineId by viewModel.inlinePlayingId.collectAsStateWithLifecycle()
     val inlinePlaying by viewModel.inlineIsPlaying.collectAsStateWithLifecycle()
 
@@ -109,6 +115,8 @@ fun RecordingsScreen(
     var descTarget by remember { mutableStateOf<Recording?>(null) }
     var deleteTarget by remember { mutableStateOf<Recording?>(null) }
     var splitMinutes by remember { mutableStateOf("5") }
+    var splitFormat by remember { mutableStateOf(AudioFormat.OGG) }
+    var splitKbps by remember { mutableStateOf(128) }
     var showSplitPicker by remember { mutableStateOf(false) }
     var selectedSplitPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -150,9 +158,9 @@ fun RecordingsScreen(
             viewModel.consumeMessage()
         }
     }
-    LaunchedEffect(splitFiles) {
-        if (splitFiles.isNotEmpty()) {
-            selectedSplitPaths = splitFiles.map { it.absolutePath }.toSet()
+    LaunchedEffect(splitParts) {
+        if (splitParts.isNotEmpty()) {
+            selectedSplitPaths = splitParts.map { it.file.absolutePath }.toSet()
             showSplitPicker = true
         }
     }
@@ -275,6 +283,25 @@ fun RecordingsScreen(
             )
         }
 
+        // Live split progress (long files must show processing state, not a frozen UI)
+        splitProgress?.let { p ->
+            PanelCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "در حال تقطیع فایل به قطعات…",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.text
+                    )
+                    LinearProgressIndicator(
+                        progress = { p },
+                        Modifier.fillMaxWidth(),
+                        color = colors.blue,
+                        trackColor = colors.panel2
+                    )
+                }
+            }
+        }
+
         // Content
         if (items.isEmpty()) {
             EmptyState(
@@ -390,27 +417,93 @@ fun RecordingsScreen(
     pendingShare?.let { rec ->
         val minutes = splitMinutes.toIntOrNull()?.coerceIn(1, 60) ?: 5
         val segmentMs = minutes * 60_000L
-        val partCount = if (rec.durationMs <= 0L) 0L else
-            (rec.durationMs + segmentMs - 1L) / segmentMs
+        val partCount = SplitMath.partCount(rec.durationMs, segmentMs)
+        val partDurations = SplitMath.partDurationsMs(rec.durationMs, segmentMs)
         AlertDialog(
             onDismissRequest = viewModel::consumePendingShare,
             title = { Text("اشتراک‌گذاری فایل صوتی") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("روش ارسال را انتخاب کنید.")
-                    Text("ارسال کامل: فایل اصلی بدون تغییر")
-                    Text("ارسال تقطیع‌شده: ساخت قطعات MP3 با مرزبندی دقیق زمانی")
+                    Text("روش ارسال را انتخاب کنید: ارسال فایل اصلی یا تقسیم آن به قطعات مستقل.")
+                    Text("فرمت خروجی", style = MaterialTheme.typography.labelMedium, color = colors.muted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = splitFormat == AudioFormat.OGG,
+                            onClick = { splitFormat = AudioFormat.OGG },
+                            label = { Text("OGG/Vorbis (پیش‌فرض)") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = colors.blue.copy(alpha = 0.2f),
+                                selectedLabelColor = colors.blue
+                            )
+                        )
+                        FilterChip(
+                            selected = splitFormat == AudioFormat.MP3,
+                            onClick = { splitFormat = AudioFormat.MP3 },
+                            label = { Text("MP3") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = colors.blue.copy(alpha = 0.2f),
+                                selectedLabelColor = colors.blue
+                            )
+                        )
+                    }
+                    Text("کیفیت", style = MaterialTheme.typography.labelMedium, color = colors.muted)
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            96 to "اقتصادی",
+                            128 to "استاندارد",
+                            160 to "بالا",
+                            192 to "بسیار بالا"
+                        ).forEach { (kbps, tag) ->
+                            FilterChip(
+                                selected = splitKbps == kbps,
+                                onClick = { splitKbps = kbps },
+                                label = { Text("$kbps $tag") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = colors.blue.copy(alpha = 0.2f),
+                                    selectedLabelColor = colors.blue
+                                )
+                            )
+                        }
+                    }
+                    Text("مدت هر قطعه", style = MaterialTheme.typography.labelMedium, color = colors.muted)
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(1, 2, 5, 10, 15, 30).forEach { m ->
+                            FilterChip(
+                                selected = splitMinutes == m.toString(),
+                                onClick = { splitMinutes = m.toString() },
+                                label = { Text("$m دقیقه") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = colors.blue.copy(alpha = 0.2f),
+                                    selectedLabelColor = colors.blue
+                                )
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = splitMinutes,
                         onValueChange = { value ->
                             splitMinutes = value.filter(Char::isDigit).take(2)
                         },
-                        label = { Text("مدت هر قطعه (دقیقه)") },
+                        label = { Text("مقدار دلخواه (۱ تا ۶۰ دقیقه)") },
                         singleLine = true
                     )
-                    Text("پیش‌نمایش: این فایل به $partCount قطعه تقسیم می‌شود.")
+                    if (partCount > 0 && partDurations.isNotEmpty()) {
+                        val tail = partDurations.last()
+                        Text(
+                            "پیش‌نمایش: این فایل به $partCount قطعه ${splitFormat.displayName} تقسیم می‌شود" +
+                                (if (partDurations.size > 1) "؛ قطعه آخر ${TimeUtils.formatHms(tail)}" else ""),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.text
+                        )
+                    }
                     Text(
-                        "در این نسخه خروجی تقطیع MP3 است؛ تولید OGG هنوز در موتور کدگذاری برنامه وجود ندارد.",
+                        "خروجی واقعی ${splitFormat.displayName} با کدک اصلی است؛ هر قطعه فایلی مستقل و قابل پخش و فایل اصلی دست‌نخورده می‌ماند. مدت قطعات با تلورانس چند صد میلی‌ثانیه‌ای کدک اندازه‌گیری شود.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.muted
                     )
@@ -425,10 +518,11 @@ fun RecordingsScreen(
             dismissButton = {
                 Row {
                     TextButton(
-                        enabled = !busy && (splitMinutes.toIntOrNull()?.let { it in 1..60 } == true),
+                        enabled = !busy && splitProgress == null &&
+                            (splitMinutes.toIntOrNull()?.let { it in 1..60 } == true),
                         onClick = {
                             viewModel.consumePendingShare()
-                            viewModel.splitForShare(rec, minutes)
+                            viewModel.splitForShare(rec, minutes, splitFormat, splitKbps)
                         }
                     ) { Text("تقطیع و انتخاب قطعات") }
                     TextButton(onClick = viewModel::consumePendingShare) { Text("انصراف") }
@@ -437,27 +531,62 @@ fun RecordingsScreen(
         )
     }
 
-    if (showSplitPicker && splitFiles.isNotEmpty()) {
-        val selected = splitFiles.filter { it.absolutePath in selectedSplitPaths }
+    if (showSplitPicker && splitParts.isNotEmpty()) {
+        val selected = splitParts.filter { it.file.absolutePath in selectedSplitPaths }
         AlertDialog(
-            onDismissRequest = { showSplitPicker = false },
+            onDismissRequest = {
+                showSplitPicker = false
+                viewModel.stopPartPreview()
+            },
             title = { Text("انتخاب قطعات برای ارسال") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("ترتیب قطعات بر اساس شماره حفظ شده است. انتخاب‌ها را بررسی کنید.")
-                    splitFiles.forEach { file ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = file.absolutePath in selectedSplitPaths,
-                                onCheckedChange = { checked ->
-                                    selectedSplitPaths = if (checked) {
-                                        selectedSplitPaths + file.absolutePath
-                                    } else {
-                                        selectedSplitPaths - file.absolutePath
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("ترتیب قطعات بر اساس شماره حفظ می‌شود؛ هر قطعه فایلی مستقل و قابل پخش است.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            selectedSplitPaths = splitParts.map { it.file.absolutePath }.toSet()
+                        }) { Text("انتخاب همه") }
+                        TextButton(onClick = { selectedSplitPaths = emptySet() }) {
+                            Text("لغو انتخاب همه")
+                        }
+                    }
+                    Column(
+                        Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        splitParts.forEach { part ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = part.file.absolutePath in selectedSplitPaths,
+                                    onCheckedChange = { checked ->
+                                        selectedSplitPaths = if (checked) {
+                                            selectedSplitPaths + part.file.absolutePath
+                                        } else {
+                                            selectedSplitPaths - part.file.absolutePath
+                                        }
                                     }
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        part.file.name,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.text
+                                    )
+                                    Text(
+                                        "${TimeUtils.formatHms(part.durationMs)} • ${TimeUtils.formatBytes(part.sizeBytes)} • ${part.format.displayName} ${part.bitrateKbps} kbps",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.muted
+                                    )
                                 }
-                            )
-                            Text(file.name, style = MaterialTheme.typography.bodySmall)
+                                IconButton(onClick = { viewModel.togglePartPreview(part.file) }) {
+                                    Icon(
+                                        if (previewPath == part.file.absolutePath) Icons.Rounded.Pause
+                                        else Icons.Rounded.PlayArrow,
+                                        contentDescription = "پخش قطعه",
+                                        tint = colors.blue
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -466,13 +595,17 @@ fun RecordingsScreen(
                 TextButton(
                     enabled = selected.isNotEmpty(),
                     onClick = {
-                        viewModel.shareSplitFiles(selected)
+                        viewModel.stopPartPreview()
+                        viewModel.shareSplitFiles(selected.map { it.file })
                         showSplitPicker = false
                     }
                 ) { Text("اشتراک‌گذاری ${selected.size} قطعه") }
             },
             dismissButton = {
-                TextButton(onClick = { showSplitPicker = false }) { Text("بستن") }
+                TextButton(onClick = {
+                    showSplitPicker = false
+                    viewModel.stopPartPreview()
+                }) { Text("بستن") }
             }
         )
     }

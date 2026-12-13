@@ -53,7 +53,7 @@ class StreamingMp3Encoder(
     sampleRateHz: Int,
     channels: Int,
     bitrateKbps: Int
-) : AutoCloseable {
+) : StreamingAudioEncoder {
 
     private var handle: Long = Mp3Encoder.nativeInit(sampleRateHz, channels, bitrateKbps)
     private val outBuffer = ByteArray(72 * 1024)

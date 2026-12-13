@@ -16,6 +16,8 @@ class AudioFormatTest {
         assertEquals(AudioFormat.MP3, AudioFormat.fromExtension("MP3"))
         assertEquals(AudioFormat.WAV, AudioFormat.fromExtension("Wav"))
         assertEquals(AudioFormat.M4A, AudioFormat.fromExtension("m4a"))
+        assertEquals(AudioFormat.OGG, AudioFormat.fromExtension("ogg"))
+        assertEquals(AudioFormat.OGG, AudioFormat.fromExtension("OGG"))
     }
 
     @Test
@@ -30,6 +32,17 @@ class AudioFormatTest {
         assertEquals("audio/mpeg", AudioFormat.MP3.mimeType)
         assertEquals("audio/wav", AudioFormat.WAV.mimeType)
         assertEquals("audio/mp4", AudioFormat.M4A.mimeType)
+        assertEquals("audio/ogg", AudioFormat.OGG.mimeType)
+    }
+
+    @Test
+    fun `ogg is appended last to preserve stored settings ordinal`() {
+        // SettingsDataStore persists formats by ordinal; existing installs
+        // must keep reading MP3/WAV/M4A at their old indexes.
+        assertEquals(AudioFormat.MP3, AudioFormat.entries[0])
+        assertEquals(AudioFormat.WAV, AudioFormat.entries[1])
+        assertEquals(AudioFormat.M4A, AudioFormat.entries[2])
+        assertEquals(AudioFormat.OGG, AudioFormat.entries[3])
     }
 
     @Test

@@ -1,10 +1,17 @@
 package com.ava.studio.domain.model
 
-/** Supported output formats. MP3 is the primary/default format. */
+/**
+ * Supported output formats.
+ * IMPORTANT: keep OGG last — SettingsDataStore persists the format by ordinal
+ * index and existing installations would otherwise misread their saved choice.
+ * OGG/Vorbis is a first-class format backed by the real vendored libvorbis
+ * engine (libava_ogg.so) — not a renamed MP3.
+ */
 enum class AudioFormat(val extension: String, val mimeType: String, val displayName: String) {
     MP3("mp3", "audio/mpeg", "MP3"),
     WAV("wav", "audio/wav", "WAV"),
-    M4A("m4a", "audio/mp4", "M4A");
+    M4A("m4a", "audio/mp4", "M4A"),
+    OGG("ogg", "audio/ogg", "OGG");
 
     companion object {
         fun fromExtension(ext: String?): AudioFormat? =

@@ -13,7 +13,7 @@ class WavStreamWriter(
     private val file: File,
     private val sampleRateHz: Int,
     private val channels: Int
-) : AutoCloseable {
+) : StreamingAudioEncoder {
 
     private val stream: OutputStream = FileOutputStream(file)
     private var dataBytes = 0L
@@ -74,7 +74,7 @@ class AacStreamEncoder(
     private val sampleRateHz: Int,
     private val channels: Int,
     bitrateKbps: Int
-) : AutoCloseable {
+) : StreamingAudioEncoder {
 
     private val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).apply {
         val fmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRateHz, channels)
@@ -190,7 +190,9 @@ object StreamEncoderFactory {
         sampleRateHz: Int,
         channels: Int,
         bitrateKbps: Int
-    ): AutoCloseable = when (format) {
+    ): StreamingAudioEncoder = when (format) {
+        com.ava.studio.domain.model.AudioFormat.OGG ->
+            StreamingOggEncoder(file.outputStream(), sampleRateHz, channels, bitrateKbps)
         com.ava.studio.domain.model.AudioFormat.MP3 ->
             StreamingMp3Encoder(file.outputStream(), sampleRateHz, channels, bitrateKbps)
         com.ava.studio.domain.model.AudioFormat.WAV ->
@@ -198,4 +200,15 @@ object StreamEncoderFactory {
         com.ava.studio.domain.model.AudioFormat.M4A ->
             AacStreamEncoder(file, sampleRateHz, channels, bitrateKbps)
     }
+}
+
+/**
+ * Common streaming-encoder contract (task requirement): the split manager and
+ * the recorder call any format encoder through this single interface, so
+ * adding a new format only means one new implementation + one factory branch.
+ * Input: interleaved PCM16; output: encoded bytes streamed to the target.
+ */
+interface StreamingAudioEncoder : AutoCloseable {
+    /** @param interleavedPcm frames * channels samples; @param samplesPerChannel frames */
+    fun encode(interleavedPcm: ShortArray, samplesPerChannel: Int)
 }
