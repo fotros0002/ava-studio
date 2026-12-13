@@ -71,6 +71,7 @@ jobs:
           script: |
             adb devices -l
             python3 --version
+            ./gradlew --no-daemon :app:connectedDebugAndroidTest
             chmod +x qa/redesign_qa.sh
             bash qa/redesign_qa.sh
 
