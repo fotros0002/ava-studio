@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ava.studio.audio.encoding.AacStreamEncoder
 import com.ava.studio.audio.encoding.StreamingMp3Encoder
+import com.ava.studio.audio.encoding.StreamingOggEncoder
 import com.ava.studio.audio.encoding.WavStreamWriter
 import com.ava.studio.data.files.AudioFileManager
 import com.ava.studio.data.repository.RecordingRepositoryImpl
@@ -85,6 +86,13 @@ class SavedFilePlaybackChainInstrumentedTest {
                 }
             }
             AudioFormat.M4A -> AacStreamEncoder(file, 48000, 1, 128).use { e ->
+                while (f < frames) {
+                    val block = minOf(2048, frames - f)
+                    e.encode(ShortArray(block) { ((it % 48) * 480).toShort() }, block)
+                    f += block
+                }
+            }
+            AudioFormat.OGG -> StreamingOggEncoder(file.outputStream(), 48000, 1, 128).use { e ->
                 while (f < frames) {
                     val block = minOf(2048, frames - f)
                     e.encode(ShortArray(block) { ((it % 48) * 480).toShort() }, block)
