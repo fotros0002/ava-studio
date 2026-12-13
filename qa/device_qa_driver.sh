@@ -335,8 +335,11 @@ if [ "$SETOK" -eq 1 ]; then
 else
   mark SET-01 FAIL "mic permission section not found on settings screen"
 fi
-scroll_top
-scroll_top
+PREFS_AFTER=""
+for _k in 1 2 3; do
+  if SB=$(safe_bounds "^ضبط استریو$" text) && [ -n "$SB" ]; then break; fi
+  scroll_top
+done
 if SB=$(safe_bounds "^ضبط استریو$" text) && [ -n "$SB" ]; then
   SC=$(echo "$SB" | sed 's/\]\[/ /' | tr -d '[]')
   SY1=$(echo "$SC" | cut -d' ' -f1 | cut -d',' -f2)
