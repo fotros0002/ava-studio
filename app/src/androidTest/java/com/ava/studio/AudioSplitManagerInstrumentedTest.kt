@@ -25,9 +25,9 @@ class AudioSplitManagerInstrumentedTest {
     @Test
     fun splitCreatesPlayableOrderedMp3AndPreservesOriginal() = runBlocking {
         val sampleRate = 44_100
-        val frames = sampleRate
-        val source = File(context.cacheDir, "split_source_\${System.currentTimeMillis()}.wav")
-        val id = "split-test-\${System.currentTimeMillis()}"
+        val frames = sampleRate * 31
+        val source = File(context.cacheDir, "split_source_" + System.currentTimeMillis() + ".wav")
+        val id = "split-test-" + System.currentTimeMillis()"
         val outputDir = File(context.filesDir, "audio_splits/$id")
 
         try {
@@ -41,7 +41,7 @@ class AudioSplitManagerInstrumentedTest {
                 id = id,
                 title = "جلسه طولانی",
                 filePath = source.absolutePath,
-                durationMs = 1_000L,
+                durationMs = 31_000L,
                 fileSize = source.length(),
                 mimeType = "audio/wav",
                 format = AudioFormat.WAV,
@@ -55,17 +55,22 @@ class AudioSplitManagerInstrumentedTest {
             val manager = AudioSplitManager(context, decoder)
             val parts = manager.splitToMp3(recording, 30_000L)
 
-            assertEquals(1, parts.size)
-            assertEquals("جلسه طولانی_part01.mp3", parts.first().file.name)
-            assertTrue(parts.first().file.isFile && parts.first().file.length() > 100L)
+            assertEquals(2, parts.size)
+            assertEquals("جلسه طولانی_part01.mp3", parts[0].file.name)
+            assertEquals("جلسه طولانی_part02.mp3", parts[1].file.name)
+            assertTrue(parts.all { it.file.isFile && it.file.length() > 100L })
             assertTrue("source file must not be modified or removed", source.exists())
 
-            val decoded = decoder.decode(parts.first().file.absolutePath)
+            val firstDecoded = decoder.decode(parts[0].file.absolutePath)
+            val secondDecoded = decoder.decode(parts[1].file.absolutePath)
             try {
-                assertTrue("decoded duration=\${decoded.durationMs}", decoded.durationMs in 700L..1_500L)
-                assertEquals(1, decoded.channels)
+                assertTrue("first duration=" + firstDecoded.durationMs, firstDecoded.durationMs in 29_000L..31_500L)
+                assertTrue("last duration=" + secondDecoded.durationMs, secondDecoded.durationMs in 700L..1_500L)
+                assertEquals(1, firstDecoded.channels)
+                assertEquals(1, secondDecoded.channels)
             } finally {
-                decoded.pcmFile.delete()
+                firstDecoded.pcmFile.delete()
+                secondDecoded.pcmFile.delete()
             }
         } finally {
             source.delete()
