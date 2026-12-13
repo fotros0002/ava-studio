@@ -279,9 +279,9 @@ class RecordingsViewModel @Inject constructor(
             try {
                 val parts = splitManager.splitToMp3(rec, segmentMinutes * 60_000L)
                 _splitFiles.value = parts.map { it.file }
-                _message.value = "فایل به \${parts.size} قطعه MP3 تقسیم شد؛ قطعات آماده انتخاب و اشتراک‌گذاری هستند"
+                _message.value = "فایل به ${parts.size} قطعه MP3 تقسیم شد؛ قطعات آماده انتخاب و اشتراک‌گذاری هستند"
             } catch (t: Throwable) {
-                _message.value = "تقطیع صوت انجام نشد: \${t.message ?: "خطای نامشخص"}"
+                _message.value = "تقطیع صوت انجام نشد: ${t.message ?: "خطای نامشخص"}"
             } finally {
                 _busy.value = false
             }
@@ -300,7 +300,7 @@ class RecordingsViewModel @Inject constructor(
                 val uris = ArrayList<Uri>(existing.size)
                 existing.forEach { file ->
                     uris += FileProvider.getUriForFile(
-                        appContext, "\${appContext.packageName}.fileprovider", file
+                        appContext, "${appContext.packageName}.fileprovider", file
                     )
                 }
                 val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
@@ -314,7 +314,7 @@ class RecordingsViewModel @Inject constructor(
                 }
                 _shareIntent.emit(intent)
             } catch (t: Throwable) {
-                _message.value = "آماده‌سازی اشتراک‌گذاری قطعات ناموفق بود: \${t.message}"
+                _message.value = "آماده‌سازی اشتراک‌گذاری قطعات ناموفق بود: ${t.message}"
             }
         }
     }
