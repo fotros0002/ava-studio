@@ -5,6 +5,9 @@ Usage:
   ui_tap.py tap  <regex> [--text|--desc]     tap center of first matching node
   ui_tap.py has  <regex> [--text|--desc]     exit 0 if a match is visible
   ui_tap.py wait <regex> [seconds] [--text|--desc]   poll until visible
+  ui_tap.py waitgone <regex> [seconds] [--text|--desc]  poll until NOT visible
+  ui_tap.py bounds <regex> [--text|--desc]   print bounds of first match
+  ui_tap.py dumptree                         print every node (text/desc/bounds)
 Exit codes: 0 ok / 1 no match / 2 dump failure.
 """
 import re
@@ -67,6 +70,21 @@ def main():
         return 2
     cmd, pattern = argv[0], argv[1]
     attr = "desc" if "--desc" in argv else ("text" if "--text" in argv else "any")
+    if cmd == "dumptree":
+        root = dump()
+        if root is None:
+            print("DUMP_FAIL")
+            return 2
+        for el in root.iter("node"):
+            text = (el.get("text") or "").strip()
+            desc = (el.get("content-desc") or "").strip()
+            if not text and not desc:
+                continue
+            print(
+                f"text={text!r} desc={desc!r} clickable={el.get('clickable')} "
+                f"class={el.get('class')} bounds={el.get('bounds')}"
+            )
+        return 0
     if cmd == "wait":
         timeout = 15
         for a in argv[2:]:
@@ -82,6 +100,22 @@ def main():
                 return 0
             time.sleep(1)
         print(f"WAIT_TIMEOUT '{pattern}'")
+        return 1
+    if cmd == "waitgone":
+        timeout = 15
+        for a in argv[2:]:
+            if a.isdigit():
+                timeout = int(a)
+        for _ in range(timeout):
+            root = dump()
+            if root is None:
+                print("DUMP_FAIL")
+                return 2
+            if find(root, pattern, attr) is None:
+                print(f"WAITGONE_OK '{pattern}'")
+                return 0
+            time.sleep(1)
+        print(f"WAITGONE_TIMEOUT '{pattern}'")
         return 1
     root = dump()
     if root is None:

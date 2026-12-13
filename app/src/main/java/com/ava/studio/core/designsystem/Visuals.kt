@@ -38,6 +38,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import com.ava.studio.domain.model.RecordingState
 import kotlin.math.abs
 import kotlin.math.min
@@ -90,6 +94,20 @@ fun RecordingOrb(
                 .fillMaxSize()
                 .clip(CircleShape)
                 .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
+                // BUG-002 (device-QA finding, run 49058816340): the orb is the
+                // PRIMARY start/stop control but was a bare Canvas with only
+                // pointerInput — no contentDescription and no Role, so screen
+                // readers and UI automation (uiautomator) could neither identify
+                // nor target it. Expose it as a labeled button whose label
+                // follows the same convention as RecorderControls' primary icon.
+                .semantics {
+                    role = Role.Button
+                    contentDescription = when {
+                        recording -> "توقف ضبط و ذخیره"
+                        paused -> "پایان ضبط و ذخیره"
+                        else -> "شروع ضبط"
+                    }
+                }
         ) {
             val c = center
             val orbRadius = this.size.minDimension * 0.30f
