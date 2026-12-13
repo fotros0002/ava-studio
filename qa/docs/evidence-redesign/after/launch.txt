@@ -1,0 +1,7 @@
+Starting: Intent { cmp=com.ava.studio/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.ava.studio/.MainActivity
+TotalTime: 4280
+WaitTime: 4509
+Complete
