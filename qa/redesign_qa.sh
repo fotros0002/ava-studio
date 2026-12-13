@@ -388,9 +388,8 @@ if [ "$SPLIT_OPEN" -eq 1 ]; then
     else
       mark PICK-01 FAIL "select-all controls missing"
     fi
-    SHARE_BTN=$(python3 qa/ui_tap.py dumptree 2>/dev/null | grep -oE 'اشتراک‌گذاری [0-9]+ قطعه' | head -1)
-    if [ -n "$SHARE_BTN" ]; then
-      mark PICK-02 PASS "share button reflects selected count ($SHARE_BTN)"
+    if python3 qa/ui_tap.py has "اشتراک‌گذاری [0-9]+ قطعه" text >/dev/null 2>&1; then
+      mark PICK-02 PASS "share button reflects the selected part count"
     else
       mark PICK-02 FAIL "share-count button missing"
     fi

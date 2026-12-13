@@ -8,6 +8,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -86,7 +88,7 @@ import com.ava.studio.domain.model.Recording
 import com.ava.studio.domain.model.RecordingFilter
 import com.ava.studio.domain.model.RecordingSort
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun RecordingsScreen(
     viewModel: RecordingsViewModel = hiltViewModel(),
@@ -447,10 +449,7 @@ fun RecordingsScreen(
                         )
                     }
                     Text("کیفیت", style = MaterialTheme.typography.labelMedium, color = colors.muted)
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
                             96 to "اقتصادی",
                             128 to "استاندارد",
@@ -469,10 +468,7 @@ fun RecordingsScreen(
                         }
                     }
                     Text("مدت هر قطعه", style = MaterialTheme.typography.labelMedium, color = colors.muted)
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(1, 2, 5, 10, 15, 30).forEach { m ->
                             FilterChip(
                                 selected = splitMinutes == m.toString(),
