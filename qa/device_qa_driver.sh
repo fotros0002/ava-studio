@@ -108,7 +108,7 @@ assert REC-05 "stop on same primary button → preview/save screen (double-tap s
 shot 10_save_dialog
 assert REC-06 "finalize completes (no stuck stopping state)" waitui "پیش‌نمایش و ذخیره" 20
 FILES_BEFORE=$(adb shell run-as "$PKG" find files -type f \( -name '*.m4a' -o -name '*.mp3' -o -name '*.wav' -o -name '*.3gp' \) 2>/dev/null | wc -l)
-tap "^ذخیره در آرشیو$" desc
+tap "^ذخیره در آرشیو$" text
 sleep 5
 FILES_AFTER=$(adb shell run-as "$PKG" find files -type f \( -name '*.m4a' -o -name '*.mp3' -o -name '*.wav' -o -name '*.3gp' \) 2>/dev/null | wc -l)
 if [ "$FILES_AFTER" -gt "$FILES_BEFORE" ]; then mark FILE-01 PASS "saved file exists in app storage ($FILES_BEFORE → $FILES_AFTER)"; else mark FILE-01 FAIL "no new audio file after save ($FILES_BEFORE → $FILES_AFTER)"; fi
@@ -123,7 +123,11 @@ sleep 3
 tap "^توقف ضبط و ذخیره$" desc
 waitui "ذخیره در آرشیو" 20
 F1=$(adb shell run-as "$PKG" find files -type f \( -name '*.m4a' -o -name '*.mp3' \) 2>/dev/null | wc -l)
-tap "^لغو ضبط$" desc
+# لغو ضبط is a TextButton (label is Text, not contentDescription) and it opens
+# a confirm dialog (title «لغو ضبط؟», confirm button «لغو و حذف»).
+tap "^لغو ضبط$" text
+sleep 2
+tap "^لغو و حذف$" text
 sleep 3
 F2=$(adb shell run-as "$PKG" find files -type f \( -name '*.m4a' -o -name '*.mp3' \) 2>/dev/null | wc -l)
 if [ "$F2" -eq "$F1" ]; then mark CANCEL-01 PASS "cancel discards take — no file written"; else mark CANCEL-01 FAIL "file count changed after cancel ($F1 → $F2)"; fi
@@ -133,11 +137,11 @@ echo "== Phase 5: library + real playback =="
 nav "فایل‌ها"
 sleep 2
 shot 13_library
-assert LIB-01 "library lists the saved recording" waitui " • " 12 text
-if tap 'جست‌وجو' text && sleep 1 && has 'جست‌وجو' text; then mark LIB-02 PASS "search UI opens"; else mark LIB-02 FAIL "search UI missing"; fi
+assert LIB-01 "library lists the saved recording" waitui "^AVA_" 12 text
+if tap "^جست‌وجو$" desc && sleep 1 && has "جست‌وجو در نام و توضیحات" text; then mark LIB-02 PASS "search UI opens"; else mark LIB-02 FAIL "search UI missing"; fi
 mark SEARCH-01 BLOCKED "full search query not typed (adb input text cannot type Persian) — search logic covered by unit tests"
 tap "^فایل‌ها$" text
-python3 qa/ui_tap.py tap " • " text || true
+python3 qa/ui_tap.py tap "^AVA_" text || true
 sleep 2
 waitui "بازگشت" 12 desc && mark PLAYER-01 PASS "player opens from library item" || mark PLAYER-01 FAIL "player did not open"
 shot 14_player
@@ -162,10 +166,20 @@ sleep 2
 
 echo "== Phase 6: delete with confirmation =="
 nav "فایل‌ها"
-python3 qa/ui_tap.py tap " • " text || python3 qa/ui_tap.py tap "بدون نام" text
 sleep 1
-adb shell input swipe 540 700 540 700 900
-sleep 1
+# Long-press the first item's title to enter selection mode (combinedClickable
+# onLongClick -> toggleSelect). Use the node's real bounds, not blind coords.
+BB=$(python3 qa/ui_tap.py bounds "^AVA_" text || true)
+if [ -n "$BB" ]; then
+  C=$(echo "$BB" | tr -d '[]' | sed 's/\]\[/ /')
+  X=$(echo "$C" | cut -d' ' -f1 | cut -d',' -f1)
+  Y=$(echo "$C" | cut -d' ' -f1 | cut -d',' -f2)
+  X2=$(echo "$C" | cut -d' ' -f2 | cut -d',' -f1)
+  Y2=$(echo "$C" | cut -d' ' -f2 | cut -d',' -f2)
+  CX=$(( (X + X2) / 2 )); CY=$(( (Y + Y2) / 2 ))
+  adb shell input swipe "$CX" "$CY" "$CX" "$CY" 900
+  sleep 1
+fi
 if tap "^حذف گروهی$" desc; then
   sleep 1
   shot 17_delete_confirm
@@ -185,8 +199,17 @@ sleep 2
 shot 20_settings
 assert SET-01 "settings screen opens with mic + archive sections" has "دسترسی میکروفون" text
 PREFS_BEFORE=$(adb shell run-as "$PKG" cat shared_prefs/*.xml 2>/dev/null | md5sum | cut -d' ' -f1)
-tap "ضبط استریو" text
-sleep 2
+# The label is NOT clickable (AvaSwitchRow); only the Switch control toggles.
+# Tap the right edge of the row at the label's vertical center.
+SB=$(python3 qa/ui_tap.py bounds "^ضبط استریو$" text || true)
+if [ -n "$SB" ]; then
+  SC=$(echo "$SB" | tr -d '[]' | sed 's/\]\[/ /')
+  SY1=$(echo "$SC" | cut -d' ' -f1 | cut -d',' -f2)
+  SY2=$(echo "$SC" | cut -d' ' -f2 | cut -d',' -f2)
+  SWX=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | head -1 | cut -dx -f1)
+  adb shell input tap "$(( SWX - 70 ))" "$(( (SY1 + SY2) / 2 ))"
+  sleep 2
+fi
 PREFS_AFTER=$(adb shell run-as "$PKG" cat shared_prefs/*.xml 2>/dev/null | md5sum | cut -d' ' -f1)
 if [ -n "$PREFS_AFTER" ] && [ "$PREFS_BEFORE" != "$PREFS_AFTER" ]; then mark SET-02 PASS "stereo toggle persists to preferences"; else mark SET-02 BLOCKED "preference delta not observed (toggle target may differ)"; fi
 adb shell am force-stop "$PKG"
@@ -208,10 +231,10 @@ for i in 1 2 3 4 5; do
   tap "^ادامه ضبط$" desc && waitui "LIVE" 8 || OK=0
   sleep 3
   tap "^توقف ضبط و ذخیره$" desc && waitui "ذخیره در آرشیو" 25 || OK=0
-  tap "^ذخیره در آرشیو$" desc || OK=0
+  tap "^ذخیره در آرشیو$" text || OK=0
   sleep 4
   nav "فایل‌ها"
-  python3 qa/ui_tap.py tap " • " text || OK=0
+  python3 qa/ui_tap.py tap "^AVA_" text || OK=0
   sleep 2
   waitui "بازگشت" 10 desc || OK=0
   tap "^بازگشت$" desc || true
