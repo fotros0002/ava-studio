@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -66,11 +67,17 @@ import kotlin.math.roundToInt
 
 private val SpeedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
+/**
+ * پخش‌کننده حرفه‌ای — the recording detail page.
+ * Redesign 2026-12-14 (bug #5): an Edit (scissors) button lives right in the
+ * header — one tap to the editor, no detour through the home screen.
+ */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel = hiltViewModel(),
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenEditor: (String) -> Unit = {}
 ) {
     val colors = avaColors()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -114,6 +121,13 @@ fun PlayerScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.muted
                 )
+            }
+            // Bug #5: direct access to the sound editor from the detail page.
+            if (ui.current != null) {
+                IconButton(onClick = { onOpenEditor(ui.current!!.id) }) {
+                    Icon(Icons.Rounded.ContentCut, contentDescription = "ویرایش صوت",
+                        tint = colors.cyan)
+                }
             }
         }
 

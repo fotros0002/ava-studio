@@ -17,14 +17,12 @@ import org.junit.runner.RunWith
 import androidx.test.ext.junit.runners.AndroidJUnit4
 
 /**
- * UX-01 redesign regression — REAL Compose clicks on the redesigned recorder
- * controls. The core user complaint was: "I tap the record button to start,
- * I tap the same button again and nothing stops." These tests pin the new
- * zero-ambiguity contract of [RecorderControls]:
+ * Redesign 2026-12-14 regression — REAL Compose clicks on the reference-layout
+ * recorder controls. The reference contract (task bug #1):
  *
- *   idle      -> tap the big button  = onStart
- *   recording -> tap the SAME button = onStop
- *   paused    -> tap the SAME button = onStop
+ *   idle      -> center big blue = شروع ضبط (onStart); right = تنظیمات
+ *   recording -> center yellow  = مکث (onPause);      right = توقف ضبط و ذخیره
+ *   paused    -> center        = ادامه ضبط (onResume); right = توقف ضبط و ذخیره
  *   preparing/stopping -> every control is locked
  */
 @RunWith(AndroidJUnit4::class)
@@ -39,7 +37,8 @@ class RecorderControlsTest {
         onPause: () -> Unit = {},
         onResume: () -> Unit = {},
         onStop: () -> Unit = {},
-        onBookmark: () -> Unit = {}
+        onBookmark: () -> Unit = {},
+        onOpenSettings: () -> Unit = {}
     ) {
         composeRule.setContent {
             androidx.compose.material3.MaterialTheme {
@@ -50,82 +49,77 @@ class RecorderControlsTest {
                     onPause = onPause,
                     onResume = onResume,
                     onStop = onStop,
-                    onBookmark = onBookmark
+                    onBookmark = onBookmark,
+                    onOpenSettings = onOpenSettings
                 )
             }
         }
     }
 
     @Test
-    fun idle_primaryButtonIsStart_clickFiresOnStart_notOnStop() {
+    fun idle_centerButtonStarts_rightButtonOpensSettings() {
         var started = 0
         var stopped = 0
-        setContent(RecordingState.Idle, onStart = { started++ }, onStop = { stopped++ })
+        var settings = 0
+        setContent(
+            RecordingState.Idle,
+            onStart = { started++ },
+            onStop = { stopped++ },
+            onOpenSettings = { settings++ }
+        )
 
         composeRule.onNodeWithContentDescription("شروع ضبط")
             .assertIsDisplayed().assertIsEnabled().performClick()
         composeRule.waitForIdle()
         assertEquals(1, started)
         assertEquals("idle tap must NEVER stop", 0, stopped)
+
+        composeRule.onNodeWithContentDescription("تنظیمات")
+            .assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, settings)
     }
 
     @Test
-    fun recording_tappingTheSameButtonStops() {
+    fun recording_centerButtonPauses_sideButtonStops() {
         var stopped = 0
         var paused = 0
         setContent(RecordingState.Recording(1500), onStop = { stopped++ }, onPause = { paused++ })
 
-        // The primary button now reads "توقف ضبط و ذخیره" — stop & save.
+        composeRule.onNodeWithContentDescription("مکث")
+            .assertIsDisplayed().assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        assertEquals("center must pause, never stop", 1, paused)
+        assertEquals(0, stopped)
+
+        // The dedicated stop & save button on the right.
         composeRule.onNodeWithContentDescription("توقف ضبط و ذخیره")
             .assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(1, stopped)
-        assertEquals("the primary button must not pause", 0, paused)
     }
 
     @Test
-    fun paused_tappingTheSameButtonEndsTheRecording() {
+    fun paused_centerButtonResumes_sideButtonStops() {
         var stopped = 0
         var resumed = 0
         setContent(RecordingState.Paused(900), onStop = { stopped++ }, onResume = { resumed++ })
 
-        composeRule.onNodeWithContentDescription("پایان ضبط و ذخیره")
-            .assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-        assertEquals(1, stopped)
-        assertEquals("the primary button must not resume", 0, resumed)
-    }
-
-    @Test
-    fun recording_pauseButtonIsASeparateControl() {
-        var paused = 0
-        var stopped = 0
-        setContent(
-            RecordingState.Recording(100),
-            onPause = { paused++ },
-            onStop = { stopped++ }
-        )
-        composeRule.onNodeWithContentDescription("مکث")
-            .assertIsDisplayed().assertIsEnabled().performClick()
-        composeRule.waitForIdle()
-        assertEquals(1, paused)
-        assertEquals(0, stopped)
-    }
-
-    @Test
-    fun paused_pauseButtonBecomesResume() {
-        var resumed = 0
-        setContent(RecordingState.Paused(100), onResume = { resumed++ })
         composeRule.onNodeWithContentDescription("ادامه ضبط")
             .assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        assertEquals(1, resumed)
+        assertEquals("center must resume, never stop", 1, resumed)
+        assertEquals(0, stopped)
+
+        composeRule.onNodeWithContentDescription("توقف ضبط و ذخیره")
+            .assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, stopped)
     }
 
     @Test
     fun idle_secondaryControlsAreDisabled() {
         setContent(RecordingState.Idle)
-        composeRule.onNodeWithContentDescription("مکث").assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("ثبت نشانک").assertIsNotEnabled()
     }
 
@@ -150,10 +144,7 @@ class RecorderControlsTest {
             onResume = { fired++ },
             onBookmark = { fired++ }
         )
-        // The primary button is disabled while preparing…
         composeRule.onNodeWithContentDescription("شروع ضبط").assertIsNotEnabled()
-        // …and the secondaries are disabled because the session is not active.
-        composeRule.onNodeWithContentDescription("مکث").assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("ثبت نشانک").assertIsNotEnabled()
         assertFalse(fired != 0)
     }

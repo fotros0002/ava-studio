@@ -1,9 +1,14 @@
 package com.ava.studio.feature.recordings
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.AudioAttributes as ExoAudioAttributes
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import com.ava.studio.audio.processing.AudioDecoder
 import com.ava.studio.data.files.AudioFileManager
 import com.ava.studio.domain.model.LibraryOps
@@ -15,6 +20,7 @@ import com.ava.studio.domain.model.SourceType
 import com.ava.studio.domain.repository.RecordingRepository
 import com.ava.studio.domain.usecase.DeleteRecordingsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,7 +40,8 @@ class RecordingsViewModel @Inject constructor(
     private val repository: RecordingRepository,
     private val deleteRecordingsUseCase: DeleteRecordingsUseCase,
     private val fileManager: AudioFileManager,
-    private val decoder: AudioDecoder
+    private val decoder: AudioDecoder,
+    @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
     private val _libraryState = MutableStateFlow(LibraryState())
@@ -64,6 +71,59 @@ class RecordingsViewModel @Inject constructor(
 
     private val _exportNonce = MutableStateFlow(0L)
     val exportNonce: StateFlow<Long> = _exportNonce.asStateFlow()
+
+    // ---- inline preview player (bug #4 redesign 2026-12-14) ----
+    // The library Play circle plays/pauses in place; opening the detail page
+    // (title/waveform tap) stops the preview and auto-plays there instead.
+
+    private var inlinePlayer: ExoPlayer? = null
+    private val _inlinePlayingId = MutableStateFlow<String?>(null)
+    val inlinePlayingId: StateFlow<String?> = _inlinePlayingId.asStateFlow()
+    private val _inlineIsPlaying = MutableStateFlow(false)
+    val inlineIsPlaying: StateFlow<Boolean> = _inlineIsPlaying.asStateFlow()
+
+    private val inlineListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _inlineIsPlaying.value = isPlaying
+        }
+    }
+
+    private fun ensureInlinePlayer(): ExoPlayer =
+        inlinePlayer ?: ExoPlayer.Builder(appContext).build().also {
+            it.setAudioAttributes(
+                ExoAudioAttributes.Builder()
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                true
+            )
+            it.addListener(inlineListener)
+            inlinePlayer = it
+        }
+
+    fun toggleInline(rec: Recording) {
+        val p = ensureInlinePlayer()
+        if (_inlinePlayingId.value == rec.id) {
+            if (p.isPlaying) p.pause() else p.play()
+        } else {
+            p.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(File(rec.filePath))))
+            p.prepare()
+            p.play()
+            _inlinePlayingId.value = rec.id
+        }
+    }
+
+    fun stopInline() {
+        inlinePlayer?.stop()
+        _inlinePlayingId.value = null
+        _inlineIsPlaying.value = false
+    }
+
+    override fun onCleared() {
+        inlinePlayer?.release()
+        inlinePlayer = null
+        super.onCleared()
+    }
 
     fun applyLibraryState(list: List<Recording>, state: LibraryState): List<Recording> {
         // Delegate to the pure pipeline in the domain layer (unit-tested);

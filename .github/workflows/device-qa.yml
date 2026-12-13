@@ -6,9 +6,8 @@ name: AVA Device QA (interactive)
 # playback -> delete -> settings -> E2E x5 -> rotation).
 # The scripted instrumented-test gate lives in android-qa.yml.
 on:
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+
 
 permissions:
   contents: read

@@ -1,0 +1,131 @@
+name: AVA Editor Crash Repro (diagnostic — old build)
+
+# Diagnostic round for redesign task bug #6 (کرش منوی ویرایش):
+# runs the CURRENT RELEASED build (base branch qa/physical-device-final-20261213,
+# i.e. the code the user actually used), creates one recording, then opens the
+# ویرایش destination exactly like a user tapping it in the bottom menu.
+# Purpose: capture the REAL stacktrace + "before" screenshots of the old UI.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ava-editor-crash-repro
+  cancel-in-progress: true
+
+jobs:
+  crash-repro:
+    name: Reproduce ویرایش crash on the released build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout OLD build (base of the redesign branch)
+        uses: actions/checkout@v4
+        with:
+          ref: qa/physical-device-final-20261213
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install native toolchain
+        run: sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -al /dev/kvm
+
+      - name: Build debug APK (old code)
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Reproduce the editor crash on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
+          disable-animations: true
+          script: |
+            adb devices -l
+            chmod +x qa/final_device_qa.sh 2>/dev/null || true
+            mkdir -p app/build/crash-repro
+            EVD=app/build/crash-repro
+            PKG=com.ava.studio
+            ACT="$PKG/.MainActivity"
+            ( adb logcat -v threadtime > $EVD/logcat_full.txt 2>&1 & )
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb logcat -c
+            adb shell am start -W -n $ACT
+            sleep 8
+            adb exec-out screencap -p > $EVD/before_01_old_main.png
+            # Create one archived recording first (crash needs a non-empty archive)
+            adb shell input tap 930 2210 || true   # record tab (bottom bar)
+            sleep 2
+            python3 qa/ui_tap.py tap "^شروع ضبط$" desc || true
+            sleep 3
+            (adb exec-out screencap -p > $EVD/before_02_permission.png) || true
+            adb shell pm grant $PKG android.permission.RECORD_AUDIO 2>/dev/null || true
+            adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+            python3 qa/ui_tap.py tap "^شروع ضبط$" desc || true
+            sleep 12
+            adb exec-out screencap -p > $EVD/before_03_recording.png
+            python3 qa/ui_tap.py tap "^توقف ضبط و ذخیره$" desc || true
+            sleep 4
+            python3 qa/ui_tap.py tap "^ذخیره در آرشیو$" text || true
+            sleep 4
+            adb exec-out screencap -p > $EVD/before_04_saved.png
+            # === THE REPRODUCTION: open ویرایش from the bottom menu ===
+            adb logcat -c
+            python3 qa/ui_tap.py tap "^ویرایش$" text || true
+            sleep 8
+            adb exec-out screencap -p > $EVD/before_05_editor_attempt.png
+            PID=$(adb shell pidof $PKG | tr -d '\r' | xargs)
+            echo "pid_after_editor_tap=$PID" | tee $EVD/result.txt
+            if [ -z "$PID" ]; then
+              echo "CRASH REPRODUCED: process died after opening ویرایش" | tee -a $EVD/result.txt
+              sleep 5
+            else
+              # give slow decode paths a chance to crash late
+              sleep 15
+              PID2=$(adb shell pidof $PKG | tr -d '\r' | xargs)
+              echo "pid_after_30s=$PID2" | tee -a $EVD/result.txt
+              if [ -z "$PID2" ]; then
+                echo "CRASH REPRODUCED (late): process died while in ویرایش" | tee -a $EVD/result.txt
+              else
+                echo "NO CRASH on this build/path — editor stayed alive" | tee -a $EVD/result.txt
+                adb exec-out screencap -p > $EVD/before_06_editor_alive.png
+              fi
+            fi
+            grep -E "FATAL EXCEPTION|ANR in com.ava.studio|E AndroidRuntime" $EVD/logcat_full.txt \
+              | tail -40 > $EVD/crash_grep.txt || true
+            # full stacktrace block around any FATAL
+            awk '/FATAL EXCEPTION/{f=1} f{print} f&&/^ *at /{c++} f&&c>40{exit}' $EVD/logcat_full.txt \
+              > $EVD/fatal_stacktrace.txt || true
+            tail -300 $EVD/logcat_full.txt > $EVD/logcat_tail.txt || true
+            echo "--- result ---"; cat $EVD/result.txt
+
+      - name: Upload crash-repro evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editor-crash-repro-${{ github.run_id }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: app/build/crash-repro/**

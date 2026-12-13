@@ -71,6 +71,12 @@ class PlayerViewModel @Inject constructor(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var loadedIds: List<String>? = null
 
+    // Redesign 2026-12-14 (bug #4): opening the detail page from a list row must
+    // PLAY IMMEDIATELY — the two-step flow (open page, then tap play) is gone.
+    // Only the FIRST load that targets the requested recording auto-plays;
+    // later re-syncs (deletes, favorites) never restart playback.
+    private var autoPlayPending: Boolean = targetId != null
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) = refreshUi()
         override fun onPlaybackStateChanged(playbackState: Int) = refreshUi()
@@ -153,6 +159,7 @@ class PlayerViewModel @Inject constructor(
                 refreshUi()
             }
             PlaylistSync.Action.SET_ITEMS -> {
+                val firstLoad = loadedIds == null
                 loadedIds = list.map { it.id }
                 val resumePosition = c.currentPosition.coerceAtLeast(0)
                 val mediaItems = list.map { rec ->
@@ -173,6 +180,12 @@ class PlayerViewModel @Inject constructor(
                     if (plan.keepCurrent) resumePosition else 0
                 )
                 c.prepare()
+                if (autoPlayPending && firstLoad && !plan.keepCurrent &&
+                    list.getOrNull(plan.startIndex)?.id == targetId
+                ) {
+                    c.play()
+                }
+                autoPlayPending = false
                 refreshUi()
             }
         }

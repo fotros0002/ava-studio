@@ -12,12 +12,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -48,8 +50,10 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Multi-layer reactive orb (the AVA signature recorder visual).
- * Reacts to real audio level; idle state shows a slow breathing animation.
+ * Redesign 2026-12-14 (reference-UI task): while recording, the orb wears the
+ * "radial live waveform" from the reference art — three phase-shifted colored
+ * rings (blue → violet → cyan) that pulse outward around the microphone,
+ * driven by the REAL audio level (bigger level = stronger, wider rings).
  */
 @Composable
 fun RecordingOrb(
@@ -85,6 +89,30 @@ fun RecordingOrb(
         animationSpec = tween(120), label = "level"
     )
 
+    // Radial live waveform: three expanding pulse rings with different phases.
+    // (Phases are arithmetic offsets of one shared animation spec — no
+    // version-sensitive API like StartOffset needed.)
+    val pulse1 = rememberInfiniteTransition(label = "p1")
+    val p1 by pulse1.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(if (recording) 1500 else 3400, easing = LinearEasing)),
+        label = "p1v"
+    )
+    val pulse2 = rememberInfiniteTransition(label = "p2")
+    val p2raw by pulse2.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(if (recording) 1500 else 3400, easing = LinearEasing)),
+        label = "p2v"
+    )
+    val pulse3 = rememberInfiniteTransition(label = "p3")
+    val p3raw by pulse3.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(if (recording) 1500 else 3400, easing = LinearEasing)),
+        label = "p3v"
+    )
+    val p2 = (p2raw + 0.33f) % 1f
+    val p3 = (p3raw + 0.66f) % 1f
+
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center
@@ -102,10 +130,15 @@ fun RecordingOrb(
                 // follows the same convention as RecorderControls' primary icon.
                 .semantics {
                     role = Role.Button
+                    // Redesign 2026-12-14: the mic orb is the PRIMARY control —
+                    // idle tap starts, recording tap pauses, paused tap resumes;
+                    // stopping lives on the dedicated stop button (reference UI).
+                    // The "(میکروفون)" suffix keeps the description unique vs the
+                    // bottom transport row so UI automation is never ambiguous.
                     contentDescription = when {
-                        recording -> "توقف ضبط و ذخیره"
-                        paused -> "پایان ضبط و ذخیره"
-                        else -> "شروع ضبط"
+                        recording -> "مکث ضبط (میکروفون)"
+                        paused -> "ادامه ضبط (میکروفون)"
+                        else -> "شروع ضبط (میکروفون)"
                     }
                 }
         ) {
@@ -126,6 +159,25 @@ fun RecordingOrb(
                 radius = orbRadius * 2.4f,
                 center = c
             )
+
+            // Radial live waveform — expanding colored pulse rings (reference UI).
+            // While recording they react to the real level; idle they are a soft
+            // breathing halo. Colors: blue → violet → cyan.
+            val pulseSpecs = listOf(
+                Triple(p1, colors.blue, 0.34f),
+                Triple(p2, colors.violet, 0.30f),
+                Triple(p3, colors.cyan, 0.26f)
+            )
+            pulseSpecs.forEach { (phase, color, baseAlpha) ->
+                val strength = if (recording) 0.45f + smoothLevel * 0.55f else 0.18f
+                val radius = orbRadius * (1.15f + phase * (0.75f + strength * 0.35f))
+                drawCircle(
+                    color = color.copy(alpha = (baseAlpha * (1f - phase) * strength).coerceIn(0f, 0.85f)),
+                    radius = radius,
+                    center = c,
+                    style = Stroke(width = (2.5f + (1f - phase) * 3.5f).dp.toPx())
+                )
+            }
 
             // Static concentric rings (4 layers, like the concept)
             val ringSpecs = listOf(0.46f to 0.35f, 0.565f to 0.5f, 0.665f to 0.45f, 0.755f to 0.5f)
@@ -368,5 +420,93 @@ fun WaveformSeekBar(
                 .width(3.dp)
                 .background(colors.gold)
         )
+    }
+}
+
+/**
+ * Redesign 2026-12-14 — decorative idle wave from the reference "Ready to
+ * Record" art: layered soft blue/violet sine waves under the timer. Purely
+ * decorative (non-reactive), gently drifting. Replaced by the live bar
+ * visualizer while recording.
+ */
+@Composable
+fun DecorativeWave(
+    modifier: Modifier = Modifier,
+    dark: Boolean = false
+) {
+    val colors = avaColors()
+    val drift = rememberInfiniteTransition(label = "wave")
+    val phase by drift.animateFloat(
+        initialValue = 0f, targetValue = 2f * Math.PI.toFloat(),
+        animationSpec = infiniteRepeatable(tween(6000, easing = LinearEasing)),
+        label = "phase"
+    )
+    Canvas(modifier = modifier) {
+        val waves = listOf(
+            Triple(0.35f, if (dark) colors.blue else colors.blue.copy(alpha = 0.30f), 0.10f),
+            Triple(0.55f, colors.violet.copy(alpha = 0.32f), 0.16f),
+            Triple(0.80f, colors.cyan.copy(alpha = 0.30f), 0.22f)
+        )
+        waves.forEach { (amplitude, color, yOffset) ->
+            val path = androidx.compose.ui.graphics.Path().apply {
+                val step = 12f
+                moveTo(0f, size.height * (0.5f + yOffset))
+                var x = 0f
+                while (x <= size.width) {
+                    val t = x / size.width
+                    val y = size.height * (0.5f + yOffset) +
+                        sin(t * 2f * Math.PI.toFloat() * 1.6f + phase + yOffset * 10f) *
+                        size.height * amplitude * 0.35f
+                    lineTo(x, y)
+                    x += step
+                }
+                lineTo(size.width, size.height)
+                lineTo(0f, size.height)
+                close()
+            }
+            drawPath(path, color = color)
+        }
+    }
+}
+
+/**
+ * Redesign 2026-12-14 — the vertical green input-level meter inside the left
+ * side card of the reference art. [level] is the real microphone level 0..1;
+ * segments light from the bottom up with a green gradient.
+ */
+@Composable
+fun VerticalLevelMeter(
+    level: Float,
+    modifier: Modifier = Modifier,
+    segmentCount: Int = 9
+) {
+    val colors = avaColors()
+    val smooth by animateFloatAsState(
+        targetValue = level.coerceIn(0f, 1f),
+        animationSpec = tween(140), label = "meter"
+    )
+    val lit = (smooth * segmentCount).coerceIn(0f, segmentCount.toFloat())
+    Column(
+        modifier = modifier,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+    ) {
+        // Top segment is the "peak" — draw from top down so index 0 = top.
+        for (i in 0 until segmentCount) {
+            val fromBottom = segmentCount - 1 - i
+            val on = fromBottom < lit
+            val t = fromBottom.toFloat() / (segmentCount - 1).coerceAtLeast(1)
+            val color = when {
+                on && t > 0.75f -> colors.green
+                on && t > 0.45f -> Color(0xFF7DE9A6)
+                on -> Color(0xFFB9F3CE).copy(alpha = 0.95f)
+                else -> colors.outline
+            }
+            Box(
+                Modifier
+                    .size(width = 10.dp, height = 6.dp)
+                    .background(color, RoundedCornerShape(3.dp))
+            )
+        }
     }
 }

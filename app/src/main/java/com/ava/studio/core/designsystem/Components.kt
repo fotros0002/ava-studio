@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -293,12 +295,17 @@ fun CircleIconButton(
 /**
  * The transport controls of the recorder — stateless and Compose-testable.
  *
- * UX-01 redesign (2026-12-13): the PRIMARY (large) button is THE record button:
- * tap once to start, tap the SAME button again to stop & save. This removes the
- * old ambiguity where the big button toggled pause/resume and stopping lived on
- * a small side button the user could not find. Pause/resume and the bookmark
- * marker are dedicated secondary controls; everything is locked while the
- * engine is in PREPARING or STOPPING (the machine guarantees no double runs).
+ * Redesign 2026-12-14 (reference-UI task, bug #1): the row matches the
+ * reference art exactly:
+ *
+ *   Ready      -> [نشانک] [big blue RECORD — شروع ضبط] [تنظیمات]
+ *   Recording  -> [نشانک] [big yellow PAUSE — مکث]    [توقف ضبط و ذخیره]
+ *   Paused     -> [نشانک] [big gold PLAY — ادامه ضبط] [توقف ضبط و ذخیره]
+ *
+ * The center button is the primary control (start/pause/resume); stopping is
+ * a dedicated right-side button so it can never be confused with pausing.
+ * Everything is locked while the engine is in PREPARING or STOPPING (the
+ * machine guarantees no double runs).
  */
 @Composable
 fun RecorderControls(
@@ -309,6 +316,7 @@ fun RecorderControls(
     onResume: () -> Unit,
     onStop: () -> Unit,
     onBookmark: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = avaColors()
@@ -320,61 +328,140 @@ fun RecorderControls(
 
     Row(
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.Center
     ) {
-        // Bookmark marker (secondary)
-        CircleIconButton(
+        // LEFT — bookmark marker
+        LabeledCircleControl(
             icon = Icons.Rounded.Flag,
+            label = "نشانک",
             contentDescription = "ثبت نشانک",
             enabled = active,
+            container = colors.panel2,
             tint = if (hasBookmarks) colors.cyan else colors.text
         ) { onBookmark() }
 
-        Spacer(Modifier.width(18.dp))
+        Spacer(Modifier.width(20.dp))
 
-        // Pause / resume (dedicated secondary control)
-        CircleIconButton(
-            icon = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-            contentDescription = if (paused) "ادامه ضبط" else "مکث",
-            enabled = active,
-            tint = if (active) colors.gold else colors.muted
-        ) { if (paused) onResume() else onPause() }
-
-        Spacer(Modifier.width(18.dp))
-
-        // PRIMARY: start <-> stop — one button, zero ambiguity.
+        // CENTER — the PRIMARY control: start / pause / resume
         val stopping = state is com.ava.studio.domain.model.RecordingState.Stopping
-        val primaryContainer = when {
-            recording -> colors.red
+        val centerContainer = when {
+            recording -> Color(0xFFFFB020) // reference: yellow/orange pause
             paused -> colors.gold
             stopping -> colors.gold
             else -> colors.blue
         }
-        androidx.compose.foundation.layout.Box(
-            modifier = Modifier
-                .size(76.dp)
-                .background(color = primaryContainer, shape = CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            androidx.compose.material3.IconButton(
-                onClick = { if (active) onStop() else onStart() },
-                enabled = !busy
-            ) {
-                Icon(
-                    imageVector = if (active || stopping) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                    contentDescription = when {
-                        recording -> "توقف ضبط و ذخیره"
-                        paused -> "پایان ضبط و ذخیره"
-                        // While finalizing the machine is in STOPPING: the button
-                        // keeps its stop identity but is locked (busy).
-                        stopping -> "توقف ضبط و ذخیره"
-                        else -> "شروع ضبط"
-                    },
-                    tint = Color.White,
-                    modifier = Modifier.size(36.dp)
-                )
-            }
+        val centerIcon = when {
+            paused -> Icons.Rounded.PlayArrow
+            active || stopping -> Icons.Rounded.Pause
+            else -> Icons.Rounded.Mic
         }
+        val centerDesc = when {
+            paused -> "ادامه ضبط"
+            active || stopping -> "مکث"
+            else -> "شروع ضبط"
+        }
+        val centerLabel = when {
+            paused -> "ادامه"
+            active || stopping -> "مکث"
+            else -> "ضبط"
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(84.dp)
+                    .background(
+                        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                            listOf(centerContainer, centerContainer.copy(alpha = 0.82f))
+                        ),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.material3.IconButton(
+                    onClick = {
+                        when {
+                            recording -> onPause()
+                            paused -> onResume()
+                            else -> onStart()
+                        }
+                    },
+                    enabled = !busy
+                ) {
+                    Icon(
+                        imageVector = centerIcon,
+                        contentDescription = centerDesc,
+                        tint = Color.White,
+                        modifier = Modifier.size(40.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(centerLabel, style = MaterialTheme.typography.labelMedium, color = colors.text)
+        }
+
+        Spacer(Modifier.width(20.dp))
+
+        // RIGHT — settings when idle, stop & save while active
+        if (active || stopping) {
+            LabeledCircleControl(
+                icon = Icons.Rounded.Stop,
+                label = "توقف",
+                contentDescription = "توقف ضبط و ذخیره",
+                enabled = !busy,
+                container = colors.panel2,
+                tint = colors.red
+            ) { onStop() }
+        } else {
+            LabeledCircleControl(
+                icon = Icons.Rounded.Settings,
+                label = "تنظیمات",
+                contentDescription = "تنظیمات",
+                enabled = !busy,
+                container = colors.panel2,
+                tint = colors.text
+            ) { onOpenSettings() }
+        }
+    }
+}
+
+/** A circular control with the small label underneath (reference art). */
+@Composable
+fun LabeledCircleControl(
+    icon: ImageVector,
+    label: String,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    container: Color? = null,
+    tint: Color? = null,
+    size: androidx.compose.ui.unit.Dp = 54.dp,
+    onClick: () -> Unit
+) {
+    val colors = avaColors()
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.material3.IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = modifier
+                .size(size)
+                .background(
+                    color = container ?: colors.panel2,
+                    shape = CircleShape
+                )
+        ) {
+            Icon(
+                icon,
+                contentDescription = contentDescription,
+                tint = tint ?: colors.text,
+                modifier = Modifier.size(if (size >= 60.dp) 26.dp else 22.dp)
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (enabled) colors.text else colors.muted
+        )
     }
 }

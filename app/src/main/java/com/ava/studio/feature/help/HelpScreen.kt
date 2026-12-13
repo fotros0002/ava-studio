@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
@@ -50,15 +53,23 @@ private val topics = listOf(
 )
 
 @Composable
-fun HelpScreen(onBack: () -> Unit) {
+fun HelpScreen(
+    onBack: () -> Unit,
+    showBack: Boolean = true,
+    onOpenAbout: (() -> Unit)? = null
+) {
     val colors = avaColors()
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = "بازگشت", tint = colors.text)
+            if (showBack) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "بازگشت", tint = colors.text)
+                }
+            } else {
+                Spacer(Modifier.size(48.dp))
             }
             Column {
                 Text("راهنما", style = MaterialTheme.typography.headlineSmall, color = colors.text)
@@ -67,6 +78,22 @@ fun HelpScreen(onBack: () -> Unit) {
         }
         topics.forEach { topic ->
             HelpTopicCard(topic)
+        }
+        if (onOpenAbout != null) {
+            PanelCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { onOpenAbout() },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Info, contentDescription = null,
+                        tint = colors.blue, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("درباره AVA Studio", style = MaterialTheme.typography.titleMedium,
+                        color = colors.text, modifier = Modifier.weight(1f))
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null,
+                        tint = colors.muted)
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
     }

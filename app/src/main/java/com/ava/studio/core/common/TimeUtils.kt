@@ -41,6 +41,25 @@ object TimeUtils {
     fun formatDateTime(epochMs: Long): String =
         SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale.US).format(Date(epochMs))
 
+    /**
+     * Redesign 2026-12-14 — friendly day label for the Recent Recordings rows
+     * (reference art shows "Today • …"). today → امروز, yesterday → دیروز,
+     * otherwise the plain date.
+     */
+    fun relativeDayLabel(epochMs: Long): String {
+        val cal = java.util.Calendar.getInstance()
+        val nowDay: Int = cal.get(java.util.Calendar.DAY_OF_YEAR)
+        val nowYear: Int = cal.get(java.util.Calendar.YEAR)
+        cal.timeInMillis = epochMs
+        val thenDay: Int = cal.get(java.util.Calendar.DAY_OF_YEAR)
+        val thenYear: Int = cal.get(java.util.Calendar.YEAR)
+        return when {
+            thenYear == nowYear && thenDay == nowDay -> "امروز"
+            thenYear == nowYear && thenDay == nowDay - 1 -> "دیروز"
+            else -> formatDate(epochMs)
+        }
+    }
+
     fun autoFileName(prefix: String = "AVA", ext: String): String {
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         return "${prefix}_$stamp.$ext"

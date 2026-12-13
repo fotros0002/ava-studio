@@ -19,8 +19,11 @@ import com.ava.studio.domain.repository.RecordingRepository
 import com.ava.studio.domain.repository.SettingsRepository
 import com.ava.studio.domain.usecase.DeleteRecordingsUseCase
 import com.ava.studio.domain.usecase.SaveRecordingUseCase
+import androidx.media3.common.AudioAttributes as ExoAudioAttributes
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.ava.studio.domain.model.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +69,69 @@ class DashboardViewModel @Inject constructor(
 
     private val _micName = MutableStateFlow(detectedMicName())
     val micName: StateFlow<String> = _micName.asStateFlow()
+
+    /** Redesign 2026-12-14: header theme toggle (SYSTEM → LIGHT → DARK). */
+    val themeMode: StateFlow<ThemeMode> = settingsRepository.themeMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.SYSTEM)
+
+    fun cycleTheme() {
+        val next = when (themeMode.value) {
+            ThemeMode.SYSTEM -> ThemeMode.LIGHT
+            ThemeMode.LIGHT -> ThemeMode.DARK
+            ThemeMode.DARK -> ThemeMode.SYSTEM
+        }
+        viewModelScope.launch { settingsRepository.setThemeMode(next) }
+    }
+
+    // ---- inline preview player (Recent Recordings — bug #4 fix) ----
+    // Tapping Play on a recent-recording row plays/pauses right there, without
+    // leaving the screen. Tapping the title/waveform opens the player detail
+    // page instead (which auto-plays) — the two-step play flow is gone.
+
+    private var inlinePlayer: ExoPlayer? = null
+    private val _inlinePlayingId = MutableStateFlow<String?>(null)
+    val inlinePlayingId: StateFlow<String?> = _inlinePlayingId.asStateFlow()
+    private val _inlineIsPlaying = MutableStateFlow(false)
+    val inlineIsPlaying: StateFlow<Boolean> = _inlineIsPlaying.asStateFlow()
+
+    private val inlineListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _inlineIsPlaying.value = isPlaying
+        }
+    }
+
+    private fun ensureInlinePlayer(): ExoPlayer =
+        inlinePlayer ?: ExoPlayer.Builder(appContext).build().also {
+            it.setAudioAttributes(
+                ExoAudioAttributes.Builder()
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                true // respect audio focus so a call/other app pauses the preview
+            )
+            it.addListener(inlineListener)
+            inlinePlayer = it
+        }
+
+    /** Inline play/pause toggle on the row itself (bug #4). */
+    fun toggleInline(rec: Recording) {
+        val p = ensureInlinePlayer()
+        if (_inlinePlayingId.value == rec.id) {
+            if (p.isPlaying) p.pause() else p.play()
+        } else {
+            p.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(File(rec.filePath))))
+            p.prepare()
+            p.play()
+            _inlinePlayingId.value = rec.id
+        }
+    }
+
+    /** Stop inline preview (called before opening the detail page). */
+    fun stopInline() {
+        inlinePlayer?.stop()
+        _inlinePlayingId.value = null
+        _inlineIsPlaying.value = false
+    }
 
     private var previewPlayer: ExoPlayer? = null
 
@@ -135,6 +201,11 @@ class DashboardViewModel @Inject constructor(
         engine.consumeStopped()
     }
 
+    /** Redesign 2026-12-14: delete straight from the Recent Recordings menu. */
+    fun deleteRecording(id: String) {
+        viewModelScope.launch { deleteRecordingsUseCase(listOf(id)) }
+    }
+
     fun playPreview(path: String) {
         ensurePreviewPlayer().apply {
             setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(File(path))))
@@ -166,6 +237,8 @@ class DashboardViewModel @Inject constructor(
     override fun onCleared() {
         previewPlayer?.release()
         previewPlayer = null
+        inlinePlayer?.release()
+        inlinePlayer = null
         super.onCleared()
     }
 }

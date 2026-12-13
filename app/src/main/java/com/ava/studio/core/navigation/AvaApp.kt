@@ -5,16 +5,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.ContentCut
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.ContentCut
-import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -37,7 +35,6 @@ import androidx.navigation.navArgument
 import androidx.navigation.NavType
 import com.ava.studio.core.designsystem.avaColors
 import com.ava.studio.feature.about.AboutScreen
-import com.ava.studio.feature.dashboard.DashboardScreen
 import com.ava.studio.feature.dashboard.RecordScreen
 import com.ava.studio.feature.editor.EditorScreen
 import com.ava.studio.feature.help.HelpScreen
@@ -46,17 +43,25 @@ import com.ava.studio.feature.player.PlayerScreen
 import com.ava.studio.feature.recordings.RecordingsScreen
 import com.ava.studio.feature.settings.SettingsScreen
 
+/**
+ * Redesign 2026-12-14 — bottom navigation per the reference art:
+ *   ضبط (Record, active) | فایل‌ها (Files) | تنظیمات (Settings) | راهنما (Help)
+ *
+ * The record screen IS the home screen now (recording studio + recent
+ * recordings). The editor is reachable in one tap from the Files toolbar,
+ * the recording menus, and the new Edit button on the player detail page.
+ * The "more" hub remains available from the header hamburger menu.
+ */
 enum class TopLevelDest(
     val route: String,
     val label: String,
     val icon: ImageVector,
     val activeIcon: ImageVector
 ) {
-    DASHBOARD("dashboard", "خانه", Icons.Outlined.Home, Icons.Filled.Home),
     RECORD("record", "ضبط", Icons.Outlined.Mic, Icons.Filled.Mic),
     FILES("files", "فایل‌ها", Icons.Outlined.Folder, Icons.Filled.Folder),
-    EDITOR("editor", "ویرایش", Icons.Outlined.ContentCut, Icons.Filled.ContentCut),
-    MORE("more", "بیشتر", Icons.Outlined.MoreHoriz, Icons.Filled.MoreHoriz)
+    SETTINGS("settings", "تنظیمات", Icons.Outlined.Settings, Icons.Filled.Settings),
+    HELP("help", "راهنما", Icons.Outlined.HelpOutline, Icons.Filled.HelpOutline)
 }
 
 private val topLevelRoutes = TopLevelDest.entries.map { it.route }.toSet()
@@ -65,8 +70,7 @@ private const val EDITOR_ROUTE = "editor?rid={rid}"
 /**
  * QA fix: the editor destination is registered with an optional query argument
  * ("editor?rid={rid}"), so the raw route never equals the tab's "editor".
- * Route identity is therefore compared ignoring query placeholders; the bottom
- * bar also stays visible on the editor screen.
+ * Route identity is therefore compared ignoring query placeholders.
  */
 private fun baseRoute(route: String?): String? = route?.substringBefore('?')
 
@@ -102,6 +106,15 @@ fun AvaApp() {
 private fun rememberNavControllerSafely(): NavHostController =
     androidx.navigation.compose.rememberNavController()
 
+/** Tab navigation with the standard save/restore semantics. */
+private fun NavHostController.navigateTab(route: String) {
+    navigate(route) {
+        popUpTo(TopLevelDest.RECORD.route) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
 @Composable
 private fun AvaBottomBar(navController: NavHostController, currentRoute: String?) {
     val colors = avaColors()
@@ -114,13 +127,7 @@ private fun AvaBottomBar(navController: NavHostController, currentRoute: String?
             val selected = currentRoute == dest.route
             NavigationBarItem(
                 selected = selected,
-                onClick = {
-                    navController.navigate(dest.route) {
-                        popUpTo(TopLevelDest.DASHBOARD.route) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
+                onClick = { navController.navigateTab(dest.route) },
                 icon = {
                     Icon(
                         if (selected) dest.activeIcon else dest.icon,
@@ -153,13 +160,7 @@ private fun AvaRail(navController: NavHostController, currentRoute: String?, mod
                 val selected = currentRoute == dest.route
                 NavigationRailItem(
                     selected = selected,
-                    onClick = {
-                        navController.navigate(dest.route) {
-                            popUpTo(TopLevelDest.DASHBOARD.route) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onClick = { navController.navigateTab(dest.route) },
                     icon = {
                         Icon(
                             if (selected) dest.activeIcon else dest.icon,
@@ -177,20 +178,34 @@ private fun AvaRail(navController: NavHostController, currentRoute: String?, mod
 private fun AvaNavHost(navController: NavHostController, modifier: Modifier) {
     NavHost(
         navController = navController,
-        startDestination = TopLevelDest.DASHBOARD.route,
+        startDestination = TopLevelDest.RECORD.route,
         modifier = modifier
     ) {
-        composable(TopLevelDest.DASHBOARD.route) {
-            DashboardScreen(
-                onOpenPlayer = { id -> navController.navigate("player/$id") },
-                onOpenEditor = { id -> navController.navigate("editor?rid=$id") }
+        composable(TopLevelDest.RECORD.route) {
+            RecordScreen(
+                onOpenPlayer = { id ->
+                    navController.navigate("player/$id")
+                },
+                onOpenEditor = { id -> navController.navigate("editor?rid=$id") },
+                onOpenSettings = { navController.navigateTab(TopLevelDest.SETTINGS.route) },
+                onOpenFiles = { navController.navigateTab(TopLevelDest.FILES.route) },
+                onOpenMore = { navController.navigate("more") }
             )
         }
-        composable(TopLevelDest.RECORD.route) { RecordScreen() }
         composable(TopLevelDest.FILES.route) {
             RecordingsScreen(
                 onOpenPlayer = { id -> navController.navigate("player/$id") },
                 onOpenEditor = { id -> navController.navigate("editor?rid=$id") }
+            )
+        }
+        composable(TopLevelDest.SETTINGS.route) {
+            SettingsScreen(showBack = false, onBack = {})
+        }
+        composable(TopLevelDest.HELP.route) {
+            HelpScreen(
+                showBack = false,
+                onBack = {},
+                onOpenAbout = { navController.navigate("about") }
             )
         }
         composable(
@@ -212,18 +227,19 @@ private fun AvaNavHost(navController: NavHostController, modifier: Modifier) {
             route = "player/{rid}",
             arguments = listOf(navArgument("rid") { type = NavType.StringType })
         ) {
-            PlayerScreen(onBack = { navController.popBackStack() })
+            PlayerScreen(
+                onBack = { navController.popBackStack() },
+                onOpenEditor = { id -> navController.navigate("editor?rid=$id") }
+            )
         }
-        composable(TopLevelDest.MORE.route) {
+        composable("more") {
             MoreScreen(
                 onOpenPlayer = { id -> navController.navigate("player/$id") },
-                onOpenSettings = { navController.navigate("settings") },
-                onOpenHelp = { navController.navigate("help") },
+                onOpenSettings = { navController.navigateTab(TopLevelDest.SETTINGS.route) },
+                onOpenHelp = { navController.navigateTab(TopLevelDest.HELP.route) },
                 onOpenAbout = { navController.navigate("about") }
             )
         }
-        composable("settings") { SettingsScreen(onBack = { navController.popBackStack() }) }
-        composable("help") { HelpScreen(onBack = { navController.popBackStack() }) }
         composable("about") { AboutScreen(onBack = { navController.popBackStack() }) }
     }
 }

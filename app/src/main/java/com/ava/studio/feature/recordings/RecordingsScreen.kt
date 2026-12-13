@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -94,6 +95,8 @@ fun RecordingsScreen(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val pendingExport by viewModel.pendingExport.collectAsStateWithLifecycle()
+    val inlineId by viewModel.inlinePlayingId.collectAsStateWithLifecycle()
+    val inlinePlaying by viewModel.inlineIsPlaying.collectAsStateWithLifecycle()
 
     var showSearch by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -276,8 +279,13 @@ fun RecordingsScreen(
                         rec = rec,
                         selected = rec.id in selection,
                         selecting = selection.isNotEmpty(),
+                        inlineActive = inlineId == rec.id,
+                        inlinePlaying = inlinePlaying,
                         viewModel = viewModel,
-                        onOpen = { onOpenPlayer(rec.id) },
+                        onOpen = {
+                            viewModel.stopInline()
+                            onOpenPlayer(rec.id)
+                        },
                         onEdit = { onOpenEditor(rec.id) },
                         onRename = { renameTarget = rec },
                         onDesc = { descTarget = rec },
@@ -293,8 +301,13 @@ fun RecordingsScreen(
                         rec = rec,
                         selected = rec.id in selection,
                         selecting = selection.isNotEmpty(),
+                        inlineActive = inlineId == rec.id,
+                        inlinePlaying = inlinePlaying,
                         viewModel = viewModel,
-                        onOpen = { onOpenPlayer(rec.id) },
+                        onOpen = {
+                            viewModel.stopInline()
+                            onOpenPlayer(rec.id)
+                        },
                         onEdit = { onOpenEditor(rec.id) },
                         onRename = { renameTarget = rec },
                         onDesc = { descTarget = rec },
@@ -454,6 +467,8 @@ private fun ListRecordingCard(
     rec: Recording,
     selected: Boolean,
     selecting: Boolean,
+    inlineActive: Boolean,
+    inlinePlaying: Boolean,
     viewModel: RecordingsViewModel,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
@@ -508,8 +523,13 @@ private fun ListRecordingCard(
                     maxLines = 2
                 )
             }
-            IconButton(onClick = onOpen) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "پخش", tint = colors.blue)
+            // Bug #4 redesign: Play plays/pauses in place — no navigation.
+            IconButton(onClick = { viewModel.toggleInline(rec) }) {
+                Icon(
+                    if (inlineActive && inlinePlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (inlineActive && inlinePlaying) "مکث پخش" else "پخش همان‌جا",
+                    tint = if (inlineActive) colors.cyan else colors.blue
+                )
             }
             RecordingMenu(
                 rec = rec,
@@ -532,6 +552,8 @@ private fun GridRecordingCard(
     rec: Recording,
     selected: Boolean,
     selecting: Boolean,
+    inlineActive: Boolean,
+    inlinePlaying: Boolean,
     viewModel: RecordingsViewModel,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
@@ -585,12 +607,23 @@ private fun GridRecordingCard(
                 color = colors.text,
                 maxLines = 1
             )
-            Text(
-                "${TimeUtils.formatDuration(rec.durationMs)} • ${TimeUtils.formatBytes(rec.fileSize)} • ${rec.format.displayName}",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.muted,
-                maxLines = 1
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${TimeUtils.formatDuration(rec.durationMs)} • ${TimeUtils.formatBytes(rec.fileSize)} • ${rec.format.displayName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                // Bug #4 redesign: inline play in the grid card too.
+                IconButton(onClick = { viewModel.toggleInline(rec) }) {
+                    Icon(
+                        if (inlineActive && inlinePlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (inlineActive && inlinePlaying) "مکث پخش" else "پخش همان‌جا",
+                        tint = if (inlineActive) colors.cyan else colors.blue
+                    )
+                }
+            }
         }
     }
 }

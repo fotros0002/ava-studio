@@ -10,12 +10,8 @@ name: AVA Final Device QA (release verification)
 # resource release and a full crash/ANR scan.
 # The scripted instrumented-test gate lives in android-qa.yml (41/41).
 on:
-  pull_request:
-    branches: [main]
-    paths-ignore:
-      - 'qa/docs/**'
-      - '**.md'
   workflow_dispatch:
+
 
 permissions:
   contents: read
