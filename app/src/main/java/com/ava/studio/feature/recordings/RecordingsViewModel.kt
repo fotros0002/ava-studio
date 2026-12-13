@@ -1,5 +1,6 @@
 package com.ava.studio.feature.recordings
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,7 +10,9 @@ import androidx.media3.common.AudioAttributes as ExoAudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.core.content.FileProvider
 import com.ava.studio.audio.processing.AudioDecoder
+import com.ava.studio.audio.processing.AudioSplitManager
 import com.ava.studio.data.files.AudioFileManager
 import com.ava.studio.domain.model.LibraryOps
 import com.ava.studio.domain.model.LibraryState
@@ -41,6 +44,7 @@ class RecordingsViewModel @Inject constructor(
     private val deleteRecordingsUseCase: DeleteRecordingsUseCase,
     private val fileManager: AudioFileManager,
     private val decoder: AudioDecoder,
+    private val splitManager: AudioSplitManager,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -65,6 +69,12 @@ class RecordingsViewModel @Inject constructor(
 
     private val _shareIntent = MutableSharedFlow<Intent>(replay = 0)
     val shareIntent = _shareIntent
+
+    private val _pendingShare = MutableStateFlow<Recording?>(null)
+    val pendingShare: StateFlow<Recording?> = _pendingShare.asStateFlow()
+
+    private val _splitFiles = MutableStateFlow<List<File>>(emptyList())
+    val splitFiles: StateFlow<List<File>> = _splitFiles.asStateFlow()
 
     private val _pendingExportTitle = MutableStateFlow<Recording?>(null)
     val pendingExport: StateFlow<Recording?> = _pendingExportTitle.asStateFlow()
@@ -248,8 +258,65 @@ class RecordingsViewModel @Inject constructor(
         }
     }
 
+    fun requestShare(rec: Recording) {
+        _pendingShare.value = rec
+    }
+
+    fun consumePendingShare() {
+        _pendingShare.value = null
+    }
+
     fun share(rec: Recording) {
         viewModelScope.launch { _shareIntent.emit(fileManager.shareIntent(rec)) }
+    }
+
+    /** Decode once, split on exact PCM frame boundaries, and keep parts in app storage. */
+    fun splitForShare(rec: Recording, segmentMinutes: Int) {
+        if (_busy.value) return
+        viewModelScope.launch {
+            _busy.value = true
+            _splitFiles.value = emptyList()
+            try {
+                val parts = splitManager.splitToMp3(rec, segmentMinutes * 60_000L)
+                _splitFiles.value = parts.map { it.file }
+                _message.value = "فایل به \${parts.size} قطعه MP3 تقسیم شد؛ قطعات آماده انتخاب و اشتراک‌گذاری هستند"
+            } catch (t: Throwable) {
+                _message.value = "تقطیع صوت انجام نشد: \${t.message ?: "خطای نامشخص"}"
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    /** Share chosen parts as an ordered ACTION_SEND_MULTIPLE payload. */
+    fun shareSplitFiles(files: List<File>) {
+        val existing = files.filter { it.isFile && it.length() > 0L }
+        if (existing.isEmpty()) {
+            _message.value = "هیچ قطعه معتبری برای اشتراک‌گذاری انتخاب نشده است"
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val uris = ArrayList<Uri>(existing.size)
+                existing.forEach { file ->
+                    uris += FileProvider.getUriForFile(
+                        appContext, "\${appContext.packageName}.fileprovider", file
+                    )
+                }
+                val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "audio/mpeg"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                    putExtra(Intent.EXTRA_TITLE, "AVA Studio - audio parts")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    clipData = ClipData.newUri(appContext.contentResolver, "AVA audio parts", uris.first()).apply {
+                        uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+                    }
+                }
+                _shareIntent.emit(intent)
+            } catch (t: Throwable) {
+                _message.value = "آماده‌سازی اشتراک‌گذاری قطعات ناموفق بود: \${t.message}"
+            }
+        }
     }
 
     fun consumeMessage() { _message.value = null }
