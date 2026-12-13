@@ -12,6 +12,9 @@ name: AVA Final Device QA (release verification)
 on:
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'qa/docs/**'
+      - '**.md'
   workflow_dispatch:
 
 permissions:
