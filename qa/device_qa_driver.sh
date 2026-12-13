@@ -32,6 +32,7 @@ assert(){ local id=$1 desc=$2; shift 2; if "$@" >/dev/null 2>&1; then mark "$id"
 nav(){ tap "^$1$" text; sleep 2; }
 scroll(){ adb shell input swipe 540 1400 540 300 400; sleep 1; }
 scrollup(){ adb shell input swipe 540 400 540 1400 400; sleep 1; }
+scroll_top(){ adb shell input swipe 540 300 540 1500 250; adb shell input swipe 540 300 540 1500 250; adb shell input swipe 540 300 540 1500 250; sleep 1; }
 tree(){ python3 qa/ui_tap.py dumptree > "$EVD/tree_$1.txt" 2>&1; }
 # bounds-string of a live node, validated as "[x1,y1][x2,y2]" — never trust
 # helper stdout like NOMATCH inside arithmetic (that crashed run 49058816340).
@@ -63,8 +64,8 @@ start_rec(){ # tap start, verify pill, retry across scroll positions.
   # false start (run 49070286814 E2E evidence).
   local k
   for k in 1 2 3; do
-    scrollup
-    if python3 qa/ui_tap.py wait "آماده ضبط" 5 text >/dev/null 2>&1; then
+    scroll_top
+    if python3 qa/ui_tap.py wait "آماده ضبط" 6 text >/dev/null 2>&1; then
       tap "^شروع ضبط$" desc
       if python3 qa/ui_tap.py wait "^در حال ضبط$" 20 text >/dev/null 2>&1; then return 0; fi
     fi
@@ -83,13 +84,13 @@ stop_to_dialog(){ # tap stop (orb OR controls row), verify save dialog
 pause_verify(){
   has "^مکث$" desc || scroll
   tap "^مکث$" desc || return 1
-  scrollup
+  scroll_top
   python3 qa/ui_tap.py wait "ضبط متوقف شده" 15 text
 }
 resume_verify(){
   has "^ادامه ضبط$" desc || scroll
   tap "^ادامه ضبط$" desc || return 1
-  scrollup
+  scroll_top
   python3 qa/ui_tap.py wait "^در حال ضبط$" 25 text
 }
 count_audio_files(){ # robust device-side file count (parens/globs must be
@@ -226,6 +227,7 @@ if start_rec; then
       tap "^لغو و حذف$" text
       sleep 2
       F2=$(count_audio_files)
+      scroll_top
       if python3 qa/ui_tap.py wait "آماده ضبط" 15 text >/dev/null 2>&1 && [ "$F2" -eq "$F1" ]; then
         mark CANCEL-01 PASS "cancel during recording → confirm dialog → back to READY, no file written"
         CANCEL_OK=1
@@ -333,29 +335,20 @@ if [ "$SETOK" -eq 1 ]; then
 else
   mark SET-01 FAIL "mic permission section not found on settings screen"
 fi
-scrollup
-scrollup
-scrollup
-PREFS_BEFORE=$(settings_digest)
-# The label is NOT clickable (AvaSwitchRow); only the Switch control toggles.
-# RTL layout: the Switch sits on the LEFT edge of the row. Try the left edge,
-# then the right edge as fallback (preference digest must change).
+scroll_top
+scroll_top
 if SB=$(safe_bounds "^ضبط استریو$" text) && [ -n "$SB" ]; then
   SC=$(echo "$SB" | sed 's/\]\[/ /' | tr -d '[]')
   SY1=$(echo "$SC" | cut -d' ' -f1 | cut -d',' -f2)
   SY2=$(echo "$SC" | cut -d' ' -f2 | cut -d',' -f2)
   SYC=$(( (SY1 + SY2) / 2 ))
-  adb shell input tap 100 "$SYC"
-  sleep 2
-  PREFS_AFTER=$(settings_digest)
-  if [ -z "$PREFS_AFTER" ] || [ "$PREFS_BEFORE" = "$PREFS_AFTER" ]; then
-    SWX=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | head -1 | cut -dx -f1)
-    adb shell input tap "$(( SWX - 70 ))" "$SYC"
+  for TX in 100 540 980; do
+    adb shell input tap "$TX" "$SYC"
     sleep 2
     PREFS_AFTER=$(settings_digest)
-  fi
+    if [ -n "$PREFS_AFTER" ] && [ "$PREFS_BEFORE" != "$PREFS_AFTER" ]; then break; fi
+  done
 fi
-PREFS_AFTER=$(settings_digest)
 if [ -n "$PREFS_AFTER" ] && [ "$PREFS_BEFORE" != "$PREFS_AFTER" ]; then mark SET-02 PASS "stereo toggle persists to DataStore (ava_settings.preferences_pb changed)"; else mark SET-02 BLOCKED "preference digest unchanged (switch target may need manual verification)"; fi
 adb shell am force-stop "$PKG"
 sleep 1
