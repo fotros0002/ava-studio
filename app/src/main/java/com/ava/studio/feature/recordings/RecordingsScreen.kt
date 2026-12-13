@@ -428,7 +428,7 @@ fun RecordingsScreen(
             dismissButton = {
                 Row {
                     TextButton(
-                        enabled = !busy && splitMinutes.toIntOrNull() in 1..60,
+                        enabled = !busy && (splitMinutes.toIntOrNull()?.let { it in 1..60 } == true),
                         onClick = {
                             viewModel.consumePendingShare()
                             viewModel.splitForShare(rec, minutes)
