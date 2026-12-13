@@ -311,7 +311,9 @@ fi
 shot 14_editor_after_trim
 
 echo "== Phase 5: nav tabs, settings, help, theme, hamburger =="
-adb shell input keyevent 4; sleep 2   # back from editor
+adb shell input keyevent 4; sleep 2   # back from editor -> player detail
+adb shell input keyevent 4; sleep 2   # back from player -> record (bottom bar visible)
+ensure_ready || true
 nav "تنظیمات"
 waitui "تنظیمات" 8 text && mark NAV-SET-01 PASS "Settings tab opens" || mark NAV-SET-01 FAIL "settings tab broken"
 shot 15_settings
