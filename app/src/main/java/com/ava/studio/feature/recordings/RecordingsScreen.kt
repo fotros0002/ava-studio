@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +59,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -95,6 +97,8 @@ fun RecordingsScreen(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val pendingExport by viewModel.pendingExport.collectAsStateWithLifecycle()
+    val pendingShare by viewModel.pendingShare.collectAsStateWithLifecycle()
+    val splitFiles by viewModel.splitFiles.collectAsStateWithLifecycle()
     val inlineId by viewModel.inlinePlayingId.collectAsStateWithLifecycle()
     val inlinePlaying by viewModel.inlineIsPlaying.collectAsStateWithLifecycle()
 
@@ -104,6 +108,9 @@ fun RecordingsScreen(
     var renameTarget by remember { mutableStateOf<Recording?>(null) }
     var descTarget by remember { mutableStateOf<Recording?>(null) }
     var deleteTarget by remember { mutableStateOf<Recording?>(null) }
+    var splitMinutes by remember { mutableStateOf("5") }
+    var showSplitPicker by remember { mutableStateOf(false) }
+    var selectedSplitPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -143,6 +150,13 @@ fun RecordingsScreen(
             viewModel.consumeMessage()
         }
     }
+    LaunchedEffect(splitFiles) {
+        if (splitFiles.isNotEmpty()) {
+            selectedSplitPaths = splitFiles.map { it.absolutePath }.toSet()
+            showSplitPicker = true
+        }
+    }
+
 
     Column(
         Modifier.fillMaxSize().padding(16.dp),
@@ -375,6 +389,97 @@ fun RecordingsScreen(
     }
 }
 
+
+    pendingShare?.let { rec ->
+        val minutes = splitMinutes.toIntOrNull()?.coerceIn(1, 60) ?: 5
+        val segmentMs = minutes * 60_000L
+        val partCount = if (rec.durationMs <= 0L) 0L else
+            (rec.durationMs + segmentMs - 1L) / segmentMs
+        AlertDialog(
+            onDismissRequest = viewModel::consumePendingShare,
+            title = { Text("اشتراک‌گذاری فایل صوتی") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("روش ارسال را انتخاب کنید.")
+                    Text("ارسال کامل: فایل اصلی بدون تغییر")
+                    Text("ارسال تقطیع‌شده: ساخت قطعات MP3 با مرزبندی دقیق زمانی")
+                    OutlinedTextField(
+                        value = splitMinutes,
+                        onValueChange = { value ->
+                            splitMinutes = value.filter(Char::isDigit).take(2)
+                        },
+                        label = { Text("مدت هر قطعه (دقیقه)") },
+                        singleLine = true
+                    )
+                    Text("پیش‌نمایش: این فایل به $partCount قطعه تقسیم می‌شود.")
+                    Text(
+                        "در این نسخه خروجی تقطیع MP3 است؛ تولید OGG هنوز در موتور کدگذاری برنامه وجود ندارد.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.muted
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.consumePendingShare()
+                    viewModel.share(rec)
+                }) { Text("ارسال کامل") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        enabled = !busy && splitMinutes.toIntOrNull() in 1..60,
+                        onClick = {
+                            viewModel.consumePendingShare()
+                            viewModel.splitForShare(rec, minutes)
+                        }
+                    ) { Text("تقطیع و انتخاب قطعات") }
+                    TextButton(onClick = viewModel::consumePendingShare) { Text("انصراف") }
+                }
+            }
+        )
+    }
+
+    if (showSplitPicker && splitFiles.isNotEmpty()) {
+        val selected = splitFiles.filter { it.absolutePath in selectedSplitPaths }
+        AlertDialog(
+            onDismissRequest = { showSplitPicker = false },
+            title = { Text("انتخاب قطعات برای ارسال") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("ترتیب قطعات بر اساس شماره حفظ شده است. انتخاب‌ها را بررسی کنید.")
+                    splitFiles.forEach { file ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = file.absolutePath in selectedSplitPaths,
+                                onCheckedChange = { checked ->
+                                    selectedSplitPaths = if (checked) {
+                                        selectedSplitPaths + file.absolutePath
+                                    } else {
+                                        selectedSplitPaths - file.absolutePath
+                                    }
+                                }
+                            )
+                            Text(file.name, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = selected.isNotEmpty(),
+                    onClick = {
+                        viewModel.shareSplitFiles(selected)
+                        showSplitPicker = false
+                    }
+                ) { Text("اشتراک‌گذاری \${selected.size} قطعه") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSplitPicker = false }) { Text("بستن") }
+            }
+        )
+    }
+
 private enum class RecMenu { PLAY, EDIT, RENAME, DESC, FAVORITE, SHARE, EXPORT, DELETE }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -438,7 +543,7 @@ private fun RecordingMenu(
                             RecMenu.RENAME -> onRename()
                             RecMenu.DESC -> onDesc()
                             RecMenu.FAVORITE -> viewModel.toggleFavorite(rec.id)
-                            RecMenu.SHARE -> viewModel.share(rec)
+                            RecMenu.SHARE -> viewModel.requestShare(rec)
                             RecMenu.EXPORT -> onExport()
                             RecMenu.DELETE -> onDelete()
                         }
