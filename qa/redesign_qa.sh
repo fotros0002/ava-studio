@@ -320,7 +320,10 @@ fi
 shot 14_editor_after_trim
 
 echo "== Phase 4.5: Audio Split — OGG/Vorbis default output, part picker, share intent =="
-# The Phase-2 take is in the archive. Open Files → row menu → اشتراک‌گذاری.
+# Phase 4 left us inside the editor; go back to the tabbed shell first.
+adb shell input keyevent 4; sleep 2   # editor -> player detail
+adb shell input keyevent 4; sleep 2   # player -> record (bottom bar visible)
+ensure_ready || true
 nav "فایل‌ها"
 sleep 2
 SPLIT_OPEN=0
@@ -416,12 +419,14 @@ if [ "$SPLIT_OPEN" -eq 1 ]; then
     # appear; we never actually send (back out immediately).
     if find_scroll_tap "اشتراک‌گذاری [0-9]+ قطعه" text 2; then
       sleep 3
-      if adb shell dumpsys window 2>/dev/null | grep -q "mDreamingLockscreen=false" && \
-         adb shell dumpsys activity top 2>/dev/null | grep -qE "ResolverActivity|chooser|ShareSheet"; then
+      TOP=$(adb shell dumpsys activity top 2>/dev/null | grep -iE "ResolverActivity|ChooserActivity|IntentForwarderActivity" | head -1)
+      FOCUS=$(adb shell dumpsys window 2>/dev/null | grep -i "mCurrentFocus" | head -1)
+      echo "chooser-top=$TOP focus=$FOCUS" >> "$EVD/share_probe.txt"
+      if [ -n "$TOP" ] || echo "$FOCUS" | grep -qiE "chooser|resolver"; then
         mark SHARE-01 PASS "ACTION_SEND_MULTIPLE chooser appeared (multi-part payload)"
       else
-        # Some emulators resolve directly to a default target; treat a live
-        # resolver-or-target window without a crash as PASS-with-note.
+        # Some emulators resolve straight to a default target; a live app with
+        # no crash is recorded as PASS-with-note for manual verification.
         PID3=$(adb shell pidof "$PKG" | tr -d '\r' | xargs)
         if [ -n "$PID3" ]; then
           mark SHARE-01 PASS "share intent dispatched, app alive (no resolver matcher — emulator-specific)"
