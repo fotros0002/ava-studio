@@ -1,0 +1,36 @@
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  User 0 active services:
+  * ServiceRecord{a379637 u0 com.ava.studio/.audio.recording.RecordingService c:com.ava.studio}
+    intent={act=com.ava.studio.action.START_RECORDING cmp=com.ava.studio/.audio.recording.RecordingService}
+    packageName=com.ava.studio
+    processName=com.ava.studio
+    targetSdkVersion=35
+    baseDir=/data/app/~~XTx4Zyul4I8YAVZVQVADGQ==/com.ava.studio-BYBjHny2gR9-bnYN998S9g==/base.apk
+    dataDir=/data/user/0/com.ava.studio
+    app=ProcessRecord{bc5aef8 2461:com.ava.studio/u0a209}
+    useNewWiuLogic_forCapabilities()=true
+    useNewWiuLogic_forStart()=true
+    useNewBfslLogic()=true
+    mAllowWiu_noBinding=PROC_STATE_TOP
+    mAllowWiu_inBindService=DENIED
+    mAllowWiu_byBindings=DENIED
+    getFgsAllowWiu_legacy=PROC_STATE_TOP
+    getFgsAllowWiu_new=PROC_STATE_TOP
+    getFgsAllowWiu_forStart=PROC_STATE_TOP
+    getFgsAllowWiu_forCapabilities=PROC_STATE_TOP
+    allowUiJobScheduling=true
+    recentCallingPackage=com.ava.studio
+    recentCallingUid=10209
+    mAllowStart_noBinding=PROC_STATE_TOP
+    mAllowStart_inBindService=DENIED
+    mAllowStart_byBindings=DENIED
+    getFgsAllowStart_legacy=PROC_STATE_TOP
+    getFgsAllowStart_new=PROC_STATE_TOP
+    getFgsAllowStart=PROC_STATE_TOP
+    startForegroundCount=1
+    infoAllowStartForeground=[callingPackage: com.ava.studio; callingUid: 10209; uidState: TOP ; uidBFSL: [BFSL]; intent: Intent { act=com.ava.studio.action.START_RECORDING cmp=com.ava.studio/.audio.recording.RecordingService }; code:PROC_STATE_TOP; tempAllowListReason:<null>; targetSdkVersion:35; callerTargetSdkVersion:35; startForegroundCount:0; bindFromPackage:null: isBindService:false]
+    isForeground=true foregroundId=1001 types=0x00000080 foregroundNoti=Notification(channel=ava_recording shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=service groupKey=silent actions=2 vis=PRIVATE)
+    createTime=-53s957ms startingBgTimeout=--
+    lastActivity=-53s941ms restartTime=-53s941ms createdFromFg=true
+    startRequested=true delayedStop=false stopIfKilled=true callStart=true lastStartId=1
+ startCommandResult=2
