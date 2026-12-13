@@ -67,8 +67,9 @@ class WavStreamWriterTest {
         val writer = WavStreamWriter(file, 44100, 2)
         val frames = 500
         val stereo = ShortArray(frames * 2) { i -> ((i * 7) % 32767).toShort() }
-        // encode() counts SAMPLES (frames x channels), matching engine usage.
-        writer.encode(stereo, stereo.size)
+        // Shared contract: encode() counts per-channel FRAMES (engine + split
+        // manager both pass frames; stereo data bytes = frames * channels * 2).
+        writer.encode(stereo, frames)
         writer.close()
 
         // After close() the stream must be released: header patched, file intact.

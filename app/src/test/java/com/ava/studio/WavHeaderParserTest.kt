@@ -24,7 +24,7 @@ class WavHeaderParserTest {
     private fun writeWav(file: File, sampleRate: Int, channels: Int, frames: Int) {
         val writer = WavStreamWriter(file, sampleRate, channels)
         val pcm = ShortArray(frames * channels) { ((it * 11) % 32767).toShort() }
-        writer.encode(pcm, pcm.size)
+        writer.encode(pcm, frames)
         writer.close()
     }
 

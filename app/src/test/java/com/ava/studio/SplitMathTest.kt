@@ -44,7 +44,7 @@ class SplitMathTest {
         assertEquals(0, SplitMath.partCount(-1L, 30_000L))
         assertEquals(1, SplitMath.partCount(29_999L, 30_000L))
         assertEquals(1, SplitMath.partCount(30_000L, 30_000L)) // exact boundary
-        assertEquals(1, SplitMath.partCount(30_001L, 30_000L)) // 1ms tail kept
+        assertEquals(2, SplitMath.partCount(30_001L, 30_000L)) // 1ms tail kept as its own part
         assertEquals(listOf(30_000L, 1L), SplitMath.partDurationsMs(30_001L, 30_000L))
     }
 
