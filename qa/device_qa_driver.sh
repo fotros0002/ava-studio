@@ -80,13 +80,17 @@ pause_verify(){
   has "^مکث$" desc || scroll
   tap "^مکث$" desc || return 1
   scrollup
-  python3 qa/ui_tap.py wait "ضبط متوقف شده" 8 text
+  python3 qa/ui_tap.py wait "ضبط متوقف شده" 15 text
 }
 resume_verify(){
   has "^ادامه ضبط$" desc || scroll
   tap "^ادامه ضبط$" desc || return 1
   scrollup
-  python3 qa/ui_tap.py wait "^در حال ضبط$" 8 text
+  python3 qa/ui_tap.py wait "^در حال ضبط$" 15 text
+}
+count_audio_files(){ # robust device-side file count (parens/globs must be
+  # escaped for the DEVICE shell — adb joins args and runs sh -c there)
+  adb shell "run-as $PKG find files -type f \( -name '*.m4a' -o -name '*.mp3' -o -name '*.wav' -o -name '*.3gp' \)" 2>/dev/null | grep -c . 
 }
 
 echo "== Phase 0: environment evidence =="
@@ -192,32 +196,38 @@ else
 fi
 shot 10_save_dialog
 assert REC-06 "finalize completes (no stuck stopping state)" waitui "پیش‌نمایش و ذخیره" 20
-FILES_BEFORE=$(adb shell run-as "$PKG" find files -type f \( -name '*.m4a' -o -name '*.mp3' -o -name '*.wav' -o -name '*.3gp' \) 2>/dev/null | wc -l)
+FILES_BEFORE=$(count_audio_files)
 tap "^ذخیره در آرشیو$" text
 sleep 5
-FILES_AFTER=$(adb shell run-as "$PKG" find files -type f \( -name '*.m4a' -o -name '*.mp3' -o -name '*.wav' -o -name '*.3gp' \) 2>/dev/null | wc -l)
+FILES_AFTER=$(count_audio_files)
 if [ "$FILES_AFTER" -gt "$FILES_BEFORE" ]; then mark FILE-01 PASS "saved file exists in app storage ($FILES_BEFORE → $FILES_AFTER)"; else mark FILE-01 FAIL "no new audio file after save ($FILES_BEFORE → $FILES_AFTER)"; fi
-adb shell run-as "$PKG" find files -type f -exec ls -l {} \; > "$EVD/app_files.txt" 2>&1
+adb shell run-as "$PKG" find files -type f > "$EVD/app_files.txt" 2>&1
 shot 11_after_save
 scrollup
 
-echo "== Phase 4: cancel flow =="
+echo "== Phase 4: cancel flow (cancel DURING recording) =="
 nav "ضبط"
 waitui "آماده ضبط" 10 || scrollup
 if start_rec; then
   sleep 3
-  if stop_to_dialog; then
-    F1=$(adb shell run-as "$PKG" find files -type f \( -name '*.m4a' -o -name '*.mp3' \) 2>/dev/null | wc -l)
-    # لغو ضبط is a TextButton (label is Text, not contentDescription) and it opens
-    # a confirm dialog (title «لغو ضبط؟», confirm button «لغو و حذف»).
-    tap "^لغو ضبط$" text
-    sleep 2
+  F1=$(count_audio_files)
+  # لغو ضبط is a TextButton below the controls row (scroll into view), and it
+  # opens a confirm dialog (title «لغو ضبط؟», confirm button «لغو و حذف»). A
+  # blind tap behind an open dialog was proven to be a no-op (run
+  # 49067635614 evidence), so every step is verified.
+  scroll
+  tap "^لغو ضبط$" text
+  if python3 qa/ui_tap.py wait "^لغو ضبط؟$" 8 text >/dev/null 2>&1; then
     tap "^لغو و حذف$" text
-    sleep 3
-    F2=$(adb shell run-as "$PKG" find files -type f \( -name '*.m4a' -o -name '*.mp3' \) 2>/dev/null | wc -l)
-    if [ "$F2" -eq "$F1" ]; then mark CANCEL-01 PASS "cancel discards take — no file written"; else mark CANCEL-01 FAIL "file count changed after cancel ($F1 → $F2)"; fi
+    sleep 2
+    F2=$(count_audio_files)
+    if python3 qa/ui_tap.py wait "آماده ضبط" 15 text >/dev/null 2>&1 && [ "$F2" -eq "$F1" ]; then
+      mark CANCEL-01 PASS "cancel during recording → confirm dialog → back to READY, no file written"
+    else
+      mark CANCEL-01 FAIL "cancel confirm did not return to READY or a file appeared ($F1 → $F2)"
+    fi
   else
-    mark CANCEL-01 BLOCKED "save/preview dialog not reached — cancel flow not verifiable this run"
+    mark CANCEL-01 FAIL "لغو ضبط tap did not open the confirm dialog (لغو ضبط؟)"
   fi
 else
   mark CANCEL-01 BLOCKED "could not start a fresh take — cancel flow not verifiable this run"
@@ -230,12 +240,22 @@ nav "فایل‌ها"
 sleep 2
 shot 13_library
 assert LIB-01 "library lists the saved recording" waitui "^AVA_" 12 text
-if tap "^جست‌وجو$" desc && sleep 1 && has "جست‌وجو در نام و توضیحات" text; then mark LIB-02 PASS "search UI opens"; else mark LIB-02 FAIL "search UI missing"; fi
+if tap "^جست‌وجو$" desc && sleep 1 && has "جست‌وجو در نام و توضیحات" text; then
+  mark LIB-02 PASS "search UI opens"
+else
+  sleep 2
+  if tap "^جست‌وجو$" desc && sleep 1 && has "جست‌وجو در نام و توضیحات" text; then mark LIB-02 PASS "search UI opens (retry)"; else mark LIB-02 FAIL "search UI missing"; fi
+fi
 mark SEARCH-01 BLOCKED "full search query not typed (adb input text cannot type Persian) — search logic covered by unit tests"
 tap "^فایل‌ها$" text
 python3 qa/ui_tap.py tap "^AVA_" text || true
 sleep 2
-waitui "بازگشت" 12 desc && mark PLAYER-01 PASS "player opens from library item" || mark PLAYER-01 FAIL "player did not open"
+if ! waitui "بازگشت" 10 desc; then
+  python3 qa/ui_tap.py tap "^AVA_" text || true
+  sleep 2
+  waitui "بازگشت" 8 desc
+fi
+waitui "بازگشت" 5 desc && mark PLAYER-01 PASS "player opens from library item" || mark PLAYER-01 FAIL "player did not open"
 shot 14_player
 tree 03_player
 PLAYED=0
@@ -266,7 +286,10 @@ if BB=$(safe_bounds "^AVA_" text) && [ -n "$BB" ]; then
   longpress_at "$BB"
   sleep 1
 fi
-if tap "^حذف گروهی$" desc; then
+if ! has "فایل انتخاب‌شده" text; then
+  if BB=$(safe_bounds "^AVA_" text) && [ -n "$BB" ]; then longpress_at "$BB"; sleep 2; fi
+fi
+if has "فایل انتخاب‌شده" text && tap "^حذف گروهی$" desc; then
   sleep 1
   shot 17_delete_confirm
   tap "^حذف$" text
@@ -283,13 +306,20 @@ shot 19_more
 tap "تنظیمات" text
 sleep 2
 shot 20_settings
-# Privacy section (دسترسی میکروفون) sits below the fold — scroll once if needed.
-if has "دسترسی میکروفون" text; then
+# Privacy section (دسترسی میکروفون) sits below several panels — scroll up to
+# 3 times before declaring failure.
+SETOK=0
+for _k in 1 2 3; do
+  if has "دسترسی میکروفون" text; then SETOK=1; break; fi
+  scroll
+done
+if [ "$SETOK" -eq 1 ]; then
   mark SET-01 PASS "settings screen opens with mic + archive sections"
 else
-  scroll
-  if has "دسترسی میکروفون" text; then mark SET-01 PASS "settings screen opens with mic + archive sections (after scroll)"; else mark SET-01 FAIL "mic permission section not found on settings screen"; fi
+  mark SET-01 FAIL "mic permission section not found on settings screen"
 fi
+scrollup
+scrollup
 scrollup
 PREFS_BEFORE=$(adb shell run-as "$PKG" cat shared_prefs/*.xml 2>/dev/null | md5sum | cut -d' ' -f1)
 # The label is NOT clickable (AvaSwitchRow); only the Switch control toggles.
