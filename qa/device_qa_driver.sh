@@ -72,12 +72,22 @@ start_rec(){ # tap start, verify pill, retry across scroll positions.
   done
   return 1
 }
-stop_to_dialog(){ # tap stop (orb OR controls row), verify save dialog
-  local k
+stop_to_dialog(){ # tap stop (orb OR controls row), verify save dialog.
+  # A node clipped at the very top of the screen is the half-visible orb whose
+  # tap center falls outside the circle clip (no-op): E2E-03/05 evidence,
+  # run 49081033960. If the matched node's center sits near the top edge,
+  # scroll the fully-visible controls row into view first.
+  local k BB YC Y2 CY
   for k in 1 2 3 4; do
+    if BB=$(safe_bounds "^توقف ضبط و ذخیره$" desc) && [ -n "$BB" ]; then
+      YC=$(echo "$BB" | sed 's/\]\[/ /' | tr -d '[]' | cut -d' ' -f1 | cut -d',' -f2)
+      Y2=$(echo "$BB" | sed 's/\]\[/ /' | tr -d '[]' | cut -d' ' -f2 | cut -d',' -f2)
+      CY=$(( (YC + Y2) / 2 ))
+      if [ "$CY" -lt 250 ]; then scroll; sleep 1; fi
+    fi
     tap "^توقف ضبط و ذخیره$" desc || tap "^پایان ضبط و ذخیره$" desc
     if python3 qa/ui_tap.py wait "ذخیره در آرشیو" 8 >/dev/null 2>&1; then return 0; fi
-    if [ $((k % 2)) -eq 1 ]; then scroll; else scrollup; fi
+    if [ $((k % 2)) -eq 1 ]; then scroll; else scroll_top; fi
   done
   return 1
 }
