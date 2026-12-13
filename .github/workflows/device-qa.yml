@@ -1,0 +1,81 @@
+name: AVA Device QA (interactive)
+
+# Phase 2-5 of the device-based QA plan: a real emulator, real touch input,
+# full logcat and screenshot evidence for the complete user journeys
+# (record -> pause -> resume -> bookmark -> stop -> save -> library ->
+# playback -> delete -> settings -> E2E x5 -> rotation).
+# The scripted instrumented-test gate lives in android-qa.yml.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ava-device-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  device-qa:
+    name: Interactive device QA (record/playback/library/settings/E2E)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install native toolchain
+        run: sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # GitHub-hosted runners expose /dev/kvm but the runner user is not in the
+      # kvm group; without this udev fix the emulator falls back to TCG and API
+      # 35 never finishes booting (documented Android CI guide fix).
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -al /dev/kvm
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Run interactive device QA on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
+          disable-animations: true
+          script: |
+            adb devices -l
+            python3 --version
+            chmod +x qa/device_qa_driver.sh
+            bash qa/device_qa_driver.sh
+
+      - name: Upload device QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ava-deviceqa-evidence-${{ github.sha }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: app/build/device-qa-evidence/**
