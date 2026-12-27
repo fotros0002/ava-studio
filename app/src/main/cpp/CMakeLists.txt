@@ -25,20 +25,36 @@ set(TINYASR_DIR "${REPO_ROOT}/third_party/tinyasr")
 if(NOT EXISTS "${TINYASR_DIR}/Cargo.toml")
     message(FATAL_ERROR "TinyASR submodule missing. Run: git submodule update --init --recursive")
 endif()
-find_program(CARGO_NDK cargo-ndk)
-if(NOT CARGO_NDK)
-    message(FATAL_ERROR "cargo-ndk not found. Install Rust and run: cargo install cargo-ndk")
+# cargo-ndk refuses to run when its binary is invoked directly:
+#   "This binary may only be called via `cargo ndk`."
+# (cargo-ndk requires argv[1] == "ndk", which cargo supplies when the tool is run
+# as a cargo subcommand.) Therefore we must always go through cargo.
+# NOTE: cargo-ndk v4 takes Android ABI names for -t and needs --manifest-path
+# BEFORE the cargo args; everything after `--` is forwarded to `cargo build`.
+find_program(CARGO_BIN cargo REQUIRED)
+
+# Point cargo-ndk at exactly the NDK resolved by AGP so the Rust and CMake builds
+# use the same toolchain, and pin the API level to the app's minSdk.
+if(DEFINED ANDROID_NDK AND EXISTS "${ANDROID_NDK}")
+    set(ENV{ANDROID_NDK_HOME} "${ANDROID_NDK}")
+    set(ENV{ANDROID_NDK_ROOT} "${ANDROID_NDK}")
+    message(STATUS "TinyASR: using NDK at ${ANDROID_NDK}")
 endif()
 
+message(STATUS "TinyASR: cargo ndk build for ${ANDROID_ABI} (API 26, release, c-api)")
 execute_process(
-    COMMAND "${CARGO_NDK}" -t "${ANDROID_ABI}" --platform 26 build --release --features c-api --manifest-path "${TINYASR_DIR}/Cargo.toml"
+    COMMAND "${CARGO_BIN}" ndk -t "${ANDROID_ABI}" --platform 26
+            --manifest-path "${TINYASR_DIR}/Cargo.toml" --
+            build --release --features c-api
     WORKING_DIRECTORY "${REPO_ROOT}"
     RESULT_VARIABLE TINYASR_BUILD_RESULT
     OUTPUT_VARIABLE TINYASR_BUILD_OUTPUT
-    ERROR_VARIABLE TINYASR_BUILD_ERROR)
+    ERROR_VARIABLE TINYASR_BUILD_ERROR
+    COMMAND_ECHO STDOUT)
 if(NOT TINYASR_BUILD_RESULT EQUAL 0)
-    message(FATAL_ERROR "TinyASR Rust build failed:\n${TINYASR_BUILD_OUTPUT}\n${TINYASR_BUILD_ERROR}")
+    message(FATAL_ERROR "TinyASR Rust build failed (exit ${TINYASR_BUILD_RESULT}):\n${TINYASR_BUILD_OUTPUT}\n${TINYASR_BUILD_ERROR}")
 endif()
+message(STATUS "TinyASR Rust build succeeded for ${ANDROID_ABI}")
 
 if(ANDROID_ABI STREQUAL "arm64-v8a")
     set(RUST_TARGET "aarch64-linux-android")
