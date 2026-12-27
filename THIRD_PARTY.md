@@ -11,6 +11,7 @@
 | TinyASR Persian model (`fa.tzf.gz`) | `39021c5372df3d311c9968583c60331e03ab097b` | GPL-3.0-or-later | downloaded on demand; not committed to Git | 35,815,700-byte compressed artifact; Git blob SHA-1 is pinned in `TinyAsrModelManager`. |
 | Silero VAD | same TinyASR upstream revision | MIT | downloaded with ASR runtime assets | Compressed artifact size and Git blob SHA-1 are pinned in `TinyAsrModelManager`. |
 | Shenava Rizeh v1.5 (experimental) | v1.5 | GPL-3.0 (per model card) | optional external model pack; not committed to Git | Persian fine-tune candidate; must be validated against the pinned TinyASR runtime before enabling. |
+| espeak-ng (test fixtures only) | 1.5x (system build) | GPL-3.0-or-later | `app/src/androidTest/assets/fa_espeak_clip*.wav` | Synthesized Persian speech used solely as instrumented-test fixtures. eSpeak-ng output audio is generated speech, not a copy of the program; the fixtures carry no eSpeak source code. Not shipped in production APKs. |
 
 ## License and distribution notes
 
