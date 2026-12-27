@@ -113,9 +113,11 @@ class TinyAsrPipelineInstrumentedTest {
                     offset += count
                 }
                 engine.finish(fileHandle)
-                assertEquals("progress must reach 1.0", 1.0f, engine.progress(fileHandle), 0.01f)
                 var segments = 0
                 while (engine.next(fileHandle) != null) segments++
+                // tinyasr_file_progress only reports 1.0 once every segment has been
+                // consumed via next() (same semantics as the host runner).
+                assertEquals("progress must reach 1.0 after drain", 1.0f, engine.progress(fileHandle), 0.01f)
                 Log.i(TAG, "synthetic tone: drained $segments segment(s), no crash")
                 Unit // keep runBlocking's value Unit - JUnit4 requires void @Test methods
             } finally {
@@ -189,7 +191,9 @@ class TinyAsrPipelineInstrumentedTest {
      */
     private suspend fun transcribeAsset(modelHandle: Long, assetName: String): String {
         val assetFile = File(context.cacheDir, assetName)
-        context.assets.open(assetName).use { input ->
+        // androidTest assets live in the TEST APK: read them through the
+        // instrumentation context, not the target (app) context.
+        instrumentation.context.assets.open(assetName).use { input ->
             assetFile.outputStream().use { output -> input.copyTo(output) }
         }
         val decoded = AudioDecoder(context).decodeForTranscription(assetFile.absolutePath)
