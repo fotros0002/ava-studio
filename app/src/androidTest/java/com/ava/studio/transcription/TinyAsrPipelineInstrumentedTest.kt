@@ -115,10 +115,11 @@ class TinyAsrPipelineInstrumentedTest {
                 engine.finish(fileHandle)
                 var segments = 0
                 while (engine.next(fileHandle) != null) segments++
-                // tinyasr_file_progress only reports 1.0 once every segment has been
-                // consumed via next() (same semantics as the host runner).
-                assertEquals("progress must reach 1.0 after drain", 1.0f, engine.progress(fileHandle), 0.01f)
-                Log.i(TAG, "synthetic tone: drained $segments segment(s), no crash")
+                // A pure 440 Hz tone carries no speech: the VAD must reject it and
+                // no transcription segments may be emitted (host reference: 3 s of
+                // silence also yields zero segments and progress 0.0).
+                assertEquals("pure tone must not produce segments", 0, segments)
+                Log.i(TAG, "synthetic tone rejected by VAD: progress=${engine.progress(fileHandle)}")
                 Unit // keep runBlocking's value Unit - JUnit4 requires void @Test methods
             } finally {
                 engine.freeFile(fileHandle)
