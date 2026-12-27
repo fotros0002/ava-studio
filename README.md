@@ -130,7 +130,7 @@ cd ava-studio
 
 ## 📄 مجوز
 
-کد پروژه تحت [GNU GPL v3.0 or later](LICENSE) منتشر شده است.
+کد پروژه تحت [GNU GPL v3.0](LICENSE) منتشر شده است.
 موارد ثالث: **LAME 3.100 (LGPL v2)** — سورس در `app/src/main/cpp/lame/` همراه مخزن است؛
 **فونت وزیرمتن (OFL 1.1)**؛ جزئیات در [THIRD_PARTY.md](THIRD_PARTY.md).
 
