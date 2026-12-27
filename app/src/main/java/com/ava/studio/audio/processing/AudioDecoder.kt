@@ -46,6 +46,12 @@ class AudioDecoder @Inject constructor(
         }
     }
 
+    /** Always decode through MediaCodec for transcription so large WAV files are streamed, not readBytes() into RAM. */
+    suspend fun decodeForTranscription(
+        sourcePath: String,
+        onProgress: (Float) -> Unit = {}
+    ): Decoded = withContext(Dispatchers.IO) { decodeWithMediaCodec(sourcePath, onProgress) }
+
     private fun newTempPcm(): File =
         File(context.cacheDir, "pcm_${System.currentTimeMillis()}.tmp")
 

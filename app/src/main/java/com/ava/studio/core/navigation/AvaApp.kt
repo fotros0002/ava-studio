@@ -45,6 +45,7 @@ import com.ava.studio.feature.more.MoreScreen
 import com.ava.studio.feature.player.PlayerScreen
 import com.ava.studio.feature.recordings.RecordingsScreen
 import com.ava.studio.feature.settings.SettingsScreen
+import com.ava.studio.feature.transcription.TranscriptionScreen
 
 enum class TopLevelDest(
     val route: String,
@@ -211,11 +212,13 @@ private fun AvaNavHost(navController: NavHostController, modifier: Modifier) {
                 onOpenPlayer = { id -> navController.navigate("player/$id") },
                 onOpenSettings = { navController.navigate("settings") },
                 onOpenHelp = { navController.navigate("help") },
-                onOpenAbout = { navController.navigate("about") }
+                onOpenAbout = { navController.navigate("about") },
+                onOpenTranscription = { navController.navigate("transcription") }
             )
         }
         composable("settings") { SettingsScreen(onBack = { navController.popBackStack() }) }
         composable("help") { HelpScreen(onBack = { navController.popBackStack() }) }
         composable("about") { AboutScreen(onBack = { navController.popBackStack() }) }
+        composable("transcription") { TranscriptionScreen(onBack = { navController.popBackStack() }) }
     }
 }

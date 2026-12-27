@@ -66,3 +66,30 @@ TinyASR و مدل‌های رسمی آن GPL-3.0-or-later هستند. توزیع
 - https://github.com/bbqsrc/cargo-ndk
 
 </div>
+
+
+## Implemented integration (feature branch)
+
+The Android feature now includes:
+- Persian model and Silero VAD download from the pinned upstream commit, with exact byte-count and Git blob SHA-1 validation before gzip extraction.
+- Model storage under `noBackupFilesDir/tinyasr`; audio and transcript remain local.
+- Kotlin JNI facade and C++ bridge for TinyASR's file-transcription C API.
+- MediaCodec decoding into a temporary PCM file, then streaming mono 16 kHz float chunks to TinyASR to avoid retaining long recordings in memory.
+- A Persian Compose screen reachable from More, file selection through Storage Access Framework, progress/cancel state, transcript display and copy.
+
+### Build prerequisites
+
+Initialize the pinned submodule and install Rust 1.85+ plus cargo-ndk:
+```bash
+git submodule update --init --recursive
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo install cargo-ndk
+```
+Then build with Android SDK/NDK installed. CMake invokes cargo-ndk for the selected ABI.
+
+### Current limitations to validate before release
+
+- The engine is Persian-only in this first UI; language identification and other language packs are not exposed.
+- Supported audio codecs depend on Android MediaCodec implementation. Unsupported input reports a decode error.
+- The first model download requires internet; subsequent inference uses only local files.
+- Native build, device inference, WER/CER, cancellation under load and memory benchmarks must pass CI/device testing before the PR can be marked ready.
