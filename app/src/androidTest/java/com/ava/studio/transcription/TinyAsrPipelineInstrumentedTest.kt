@@ -162,11 +162,14 @@ class TinyAsrPipelineInstrumentedTest {
                 )
             }
 
-            val outDir = File(context.getExternalFilesDir(null), "e2e_out")
+            val outDir = File(context.filesDir, "e2e_out")
             outDir.mkdirs()
             val reportFile = File(outDir, "transcription_report.json")
             reportFile.writeText(report.toString(2))
             Log.i(TAG, "report written to ${reportFile.absolutePath}")
+            // The full JSON also goes to logcat so CI can capture it even if the
+            // external-storage pull path is unavailable.
+            Log.i(TAG, "E2E_REPORT_JSON ${report}")
 
             for (i in 0 until report.length()) {
                 assertTrue(
