@@ -15,6 +15,7 @@ env:
 jobs:
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,3 +72,60 @@ jobs:
           name: build-log-${{ github.sha }}
           path: build.log
           retention-days: 7
+
+      - name: Run JVM unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest 2>&1 | tee unit-test.log; exit ${PIPESTATUS[0]}
+
+      - name: Run instrumented E2E tests (real TinyASR on emulator)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            adb root || true
+            adb wait-for-device
+            ./gradlew --no-daemon connectedDebugAndroidTest 2>&1 | tee instrumentation.log; exit ${PIPESTATUS[0]}
+            mkdir -p e2e-out
+            adb root || true
+            adb pull /sdcard/Android/data/com.ava.studio/files/e2e_out/. e2e-out/ || echo "(no e2e_out produced on device)"
+
+      - name: Publish E2E transcription report to job summary
+        if: always()
+        run: |
+          if [ -f e2e-out/transcription_report.json ]; then
+            {
+              echo "## On-device Persian transcription (E2E)"
+              echo '```json'
+              cat e2e-out/transcription_report.json
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## On-device Persian transcription (E2E)" >> "$GITHUB_STEP_SUMMARY"
+            echo "(report not produced - instrumented tests did not run or failed)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload test results, logs and E2E report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ github.sha }}
+          path: |
+            app/build/reports/
+            app/build/outputs/androidTest-results/
+            e2e-out/
+            unit-test.log
+            instrumentation.log
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload debug APK artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-${{ github.sha }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
