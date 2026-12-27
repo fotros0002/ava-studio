@@ -50,9 +50,9 @@ class WerCerEvaluatorTest {
 
     @Test
     fun persianZwnjIsOneCharacter() {
-        // می‌رویم contains ZWNJ; it must count as a single extra char edit vs میرویم.
+        // می‌رویم has 7 code units including the ZWNJ; removing it is 1 char edit.
         val m = WerCerEvaluator.evaluate("می‌رویم", "میرویم")
         assertEquals(1, m.charEdits)
-        assertEquals(1f / 6f, m.cer, 1e-6f)
+        assertEquals(1f / 7f, m.cer, 1e-6f)
     }
 }

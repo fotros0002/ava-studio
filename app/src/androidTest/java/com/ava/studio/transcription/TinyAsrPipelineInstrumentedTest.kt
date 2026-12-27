@@ -117,6 +117,7 @@ class TinyAsrPipelineInstrumentedTest {
                 var segments = 0
                 while (engine.next(fileHandle) != null) segments++
                 Log.i(TAG, "synthetic tone: drained $segments segment(s), no crash")
+                Unit // keep runBlocking's value Unit - JUnit4 requires void @Test methods
             } finally {
                 engine.freeFile(fileHandle)
             }
