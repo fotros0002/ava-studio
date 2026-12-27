@@ -99,7 +99,7 @@ jobs:
             mkdir -p e2e-out
             adb root || true
             sleep 3
-            run-as com.ava.studio cat files/e2e_out/transcription_report.json > e2e-out/transcription_report.json || echo "(no e2e_out produced on device)"
+            adb shell run-as com.ava.studio cat files/e2e_out/transcription_report.json > e2e-out/transcription_report.json || echo "(no e2e_out produced on device)"
             exit $code
 
       - name: Publish E2E transcription report to job summary
