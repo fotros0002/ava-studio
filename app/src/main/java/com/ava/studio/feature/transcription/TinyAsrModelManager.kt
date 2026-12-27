@@ -29,7 +29,7 @@ class TinyAsrModelManager @Inject constructor(
 
     private val directory get() = File(context.noBackupFilesDir, "tinyasr").apply { mkdirs() }
 
-    suspend fun ensureModels(onProgress: (String, Float) -> Unit = {}): Models =
+    suspend fun ensureModels(onProgress: (String, Float) -> Unit = { _, _ -> }): Models =
         withContext(Dispatchers.IO) {
             val model = ensureArtifact(
                 name = "fa.tzf",

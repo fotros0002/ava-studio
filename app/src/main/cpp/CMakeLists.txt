@@ -23,15 +23,41 @@ target_compile_options(ava_mp3 PRIVATE -O2 -w)
 get_filename_component(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../" ABSOLUTE)
 set(TINYASR_DIR "${REPO_ROOT}/third_party/tinyasr")
 if(NOT EXISTS "${TINYASR_DIR}/Cargo.toml")
+    # Self-heal: CI checkouts (and partial clones) occasionally leave the
+    # submodule worktree missing; try to fetch it once before failing.
+    find_program(GIT_BIN git)
+    if(GIT_BIN)
+        message(STATUS "TinyASR submodule missing; running git submodule update --init")
+        execute_process(
+            COMMAND "${GIT_BIN}" submodule update --init --recursive third_party/tinyasr
+            WORKING_DIRECTORY "${REPO_ROOT}"
+            RESULT_VARIABLE TINYASR_GIT_RESULT)
+        if(NOT TINYASR_GIT_RESULT EQUAL 0)
+            message(WARNING "git submodule update failed (exit ${TINYASR_GIT_RESULT})")
+        endif()
+    endif()
+endif()
+if(NOT EXISTS "${TINYASR_DIR}/Cargo.toml")
     message(FATAL_ERROR "TinyASR submodule missing. Run: git submodule update --init --recursive")
 endif()
 # cargo-ndk refuses to run when its binary is invoked directly:
 #   "This binary may only be called via `cargo ndk`."
 # (cargo-ndk requires argv[1] == "ndk", which cargo supplies when the tool is run
 # as a cargo subcommand.) Therefore we must always go through cargo.
-# NOTE: cargo-ndk v4 takes Android ABI names for -t and needs --manifest-path
-# BEFORE the cargo args; everything after `--` is forwarded to `cargo build`.
+# NOTE: cargo-ndk v4 resolves the workspace via `cargo metadata` from the CURRENT
+# DIRECTORY and ignores --manifest-path for that step (verified with cargo-ndk
+# 4.1.2), so we run it from the TinyASR directory and pass no --manifest-path.
+# Android ABI names are accepted by -t; args after `--` go to `cargo build`.
 find_program(CARGO_BIN cargo REQUIRED)
+
+# tinyasr's 32-bit ARM micro-kernel is explicit inline-asm NEON, but Rust's
+# armv7-linux-androideabi target does not enable NEON by default. Android's
+# armv7 devices are NEON-capable (mandatory in practice), so enable the
+# feature explicitly for that ABI only.
+if(ANDROID_ABI STREQUAL "armeabi-v7a")
+    set(ENV{RUSTFLAGS} "-C target-feature=+neon")
+    message(STATUS "TinyASR: RUSTFLAGS=-C target-feature=+neon for armeabi-v7a")
+endif()
 
 # Point cargo-ndk at exactly the NDK resolved by AGP so the Rust and CMake builds
 # use the same toolchain, and pin the API level to the app's minSdk.
@@ -44,9 +70,8 @@ endif()
 message(STATUS "TinyASR: cargo ndk build for ${ANDROID_ABI} (API 26, release, c-api)")
 execute_process(
     COMMAND "${CARGO_BIN}" ndk -t "${ANDROID_ABI}" --platform 26
-            --manifest-path "${TINYASR_DIR}/Cargo.toml" --
-            build --release --features c-api
-    WORKING_DIRECTORY "${REPO_ROOT}"
+            -- build --release --features c-api
+    WORKING_DIRECTORY "${TINYASR_DIR}"
     RESULT_VARIABLE TINYASR_BUILD_RESULT
     OUTPUT_VARIABLE TINYASR_BUILD_OUTPUT
     ERROR_VARIABLE TINYASR_BUILD_ERROR
