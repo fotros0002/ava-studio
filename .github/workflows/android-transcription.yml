@@ -93,13 +93,14 @@ jobs:
           script: |
             adb root || true
             adb wait-for-device
-            ./gradlew --no-daemon connectedDebugAndroidTest 2>&1 | tee instrumentation.log; exit ${PIPESTATUS[0]}
+            ./gradlew --no-daemon connectedDebugAndroidTest > instrumentation.log 2>&1
+            code=$?
+            tail -n 40 instrumentation.log
             mkdir -p e2e-out
             adb root || true
             sleep 3
-            adb pull /sdcard/Android/data/com.ava.studio/files/e2e_out/. e2e-out/ \
-              || adb shell cat /sdcard/Android/data/com.ava.studio/files/e2e_out/transcription_report.json > e2e-out/transcription_report.json \
-              || echo "(no e2e_out produced on device)"
+            adb pull /sdcard/Android/data/com.ava.studio/files/e2e_out/. e2e-out/ || adb shell cat /sdcard/Android/data/com.ava.studio/files/e2e_out/transcription_report.json > e2e-out/transcription_report.json || echo "(no e2e_out produced on device)"
+            exit $code
 
       - name: Publish E2E transcription report to job summary
         if: always()
