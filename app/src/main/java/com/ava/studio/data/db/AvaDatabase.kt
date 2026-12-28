@@ -34,6 +34,27 @@ data class RecordingEntity(
     val peaks: ByteArray
 )
 
+@Entity(tableName = "transcripts")
+data class TranscriptEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val recordingId: String?,
+    val audioPath: String?,
+    val audioDurationMs: Long,
+    val audioSizeBytes: Long,
+    val language: String,
+    val engine: String,
+    val engineVersion: String,
+    val rawText: String,
+    val editedText: String,
+    val segmentsJson: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val tagsJson: String,
+    val status: String,
+    val audioChecksum: String?
+)
+
 @Entity(
     tableName = "bookmarks",
     foreignKeys = [
@@ -99,13 +120,82 @@ interface AvaDao {
 
     @Query("SELECT COUNT(*) FROM recordings")
     suspend fun countRecordings(): Int
+
+    @Query(
+        "SELECT * FROM transcripts WHERE " +
+            "(:query = '' OR title LIKE '%' || :query || '%' " +
+            "OR rawText LIKE '%' || :query || '%' " +
+            "OR editedText LIKE '%' || :query || '%') " +
+            "ORDER BY " +
+            "CASE WHEN :sort = 'NEWEST' THEN createdAt END DESC, " +
+            "CASE WHEN :sort = 'OLDEST' THEN createdAt END ASC, " +
+            "CASE WHEN :sort = 'TITLE' THEN title END COLLATE NOCASE ASC, " +
+            "CASE WHEN :sort = 'LONGEST_AUDIO' THEN audioDurationMs END DESC, " +
+            "createdAt DESC"
+    )
+    fun observeTranscripts(query: String, sort: String): Flow<List<TranscriptEntity>>
+
+    @Query("SELECT * FROM transcripts WHERE id = :id")
+    suspend fun getTranscript(id: String): TranscriptEntity?
+
+    @Upsert
+    suspend fun upsertTranscript(entity: TranscriptEntity)
+
+    @Query("DELETE FROM transcripts WHERE id IN (:ids)")
+    suspend fun deleteTranscripts(ids: List<String>)
+
+    @Query("UPDATE transcripts SET editedText = :text, updatedAt = :now WHERE id = :id")
+    suspend fun updateTranscriptText(id: String, text: String, now: Long)
+
+    @Query("UPDATE transcripts SET title = :title, updatedAt = :now WHERE id = :id")
+    suspend fun updateTranscriptTitle(id: String, title: String, now: Long)
+
+    @Query("UPDATE transcripts SET tagsJson = :tags, updatedAt = :now WHERE id = :id")
+    suspend fun updateTranscriptTags(id: String, tags: String, now: Long)
+
+    @Query("SELECT COUNT(*) FROM transcripts")
+    suspend fun countTranscripts(): Int
 }
 
 @Database(
-    entities = [RecordingEntity::class, BookmarkEntity::class],
-    version = 1,
+    entities = [RecordingEntity::class, BookmarkEntity::class, TranscriptEntity::class],
+    version = 2,
     exportSchema = false
 )
 abstract class AvaDatabase : RoomDatabase() {
     abstract fun dao(): AvaDao
+
+    companion object {
+        /**
+         * v1 -> v2: add the transcripts archive. Recordings and bookmarks are
+         * preserved untouched; transcripts start empty on upgrade.
+         */
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `transcripts` (
+                        `id` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `recordingId` TEXT,
+                        `audioPath` TEXT,
+                        `audioDurationMs` INTEGER NOT NULL,
+                        `audioSizeBytes` INTEGER NOT NULL,
+                        `language` TEXT NOT NULL,
+                        `engine` TEXT NOT NULL,
+                        `engineVersion` TEXT NOT NULL,
+                        `rawText` TEXT NOT NULL,
+                        `editedText` TEXT NOT NULL,
+                        `segmentsJson` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `tagsJson` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `audioChecksum` TEXT,
+                        PRIMARY KEY(`id`)
+                    )"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transcripts_createdAt` ON `transcripts` (`createdAt`)")
+            }
+        }
+    }
 }

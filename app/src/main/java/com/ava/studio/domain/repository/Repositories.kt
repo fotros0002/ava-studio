@@ -40,3 +40,15 @@ interface SettingsRepository {
     suspend fun setStereo(enabled: Boolean)
     suspend fun setFontScale(scale: Float)
 }
+
+/** Contract for the transcript archive (Room-backed). */
+interface TranscriptRepository {
+    fun observeTranscripts(query: String, sort: TranscriptSort): Flow<List<Transcript>>
+    suspend fun getTranscript(id: String): Transcript?
+    suspend fun insert(transcript: Transcript)
+    suspend fun updateEditedText(id: String, text: String)
+    suspend fun updateTitle(id: String, title: String)
+    suspend fun updateTags(id: String, tags: List<String>)
+    suspend fun deleteAll(ids: List<String>)
+    suspend fun count(): Int
+}

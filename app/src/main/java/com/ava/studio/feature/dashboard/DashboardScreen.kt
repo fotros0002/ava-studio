@@ -14,7 +14,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,12 +39,16 @@ import com.ava.studio.core.designsystem.StatTile
 import com.ava.studio.core.designsystem.StaticWaveform
 import com.ava.studio.core.designsystem.avaColors
 
-/** خانه — dashboard with system status, recorder studio and recent recordings. */
+/** خانه — dashboard with studio entry cards, recorder panel and recent files. */
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel = hiltViewModel(),
     onOpenPlayer: (String) -> Unit,
-    onOpenEditor: (String) -> Unit
+    onOpenEditor: (String) -> Unit,
+    onOpenFileTranscription: () -> Unit,
+    onOpenLiveSpeech: () -> Unit,
+    onOpenTranscripts: () -> Unit,
+    onOpenLanguages: () -> Unit
 ) {
     val colors = avaColors()
     val recordings by viewModel.recordings.collectAsStateWithLifecycle()
@@ -55,6 +63,41 @@ fun DashboardScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         AvaHeader()
+
+        // Studio entry cards (mockup home: تبدیل فایل / گفتار زنده / آرشیو متون / تنظیمات و زبان‌ها)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StudioEntryCard(
+                title = "تبدیل فایل\nبه متن",
+                icon = Icons.Rounded.GraphicEq,
+                onClick = onOpenFileTranscription,
+                modifier = Modifier.weight(1f)
+            )
+            StudioEntryCard(
+                title = "گفتار زنده\nبه متن",
+                icon = Icons.Rounded.Mic,
+                onClick = onOpenLiveSpeech,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StudioEntryCard(
+                title = "آرشیو\nمتون",
+                icon = Icons.Rounded.Notes,
+                onClick = onOpenTranscripts,
+                modifier = Modifier.weight(1f)
+            )
+            StudioEntryCard(
+                title = "تنظیمات\nو زبان‌ها",
+                icon = Icons.Rounded.Settings,
+                onClick = onOpenLanguages,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Text(
+            "پردازش کاملاً آفلاین، بدون نیاز به اینترنت",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.cyan
+        )
 
         RecorderPanel(viewModel)
 
@@ -94,6 +137,38 @@ fun DashboardScreen(
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Studio entry card (mockup home tiles) — every card opens a real screen. */
+@Composable
+private fun StudioEntryCard(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = avaColors()
+    androidx.compose.material3.Card(
+        onClick = onClick,
+        modifier = modifier,
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = colors.panel
+        )
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = colors.blue)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.text,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
     }
 }
 

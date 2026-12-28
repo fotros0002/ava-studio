@@ -172,5 +172,8 @@ object StreamEncoderFactory {
             WavStreamWriter(file, sampleRateHz, channels)
         com.ava.studio.domain.model.AudioFormat.M4A ->
             AacStreamEncoder(file, sampleRateHz, channels, bitrateKbps)
+        // OGG is import-only: honest explicit failure instead of a fake encoder.
+        com.ava.studio.domain.model.AudioFormat.OGG ->
+            throw IllegalStateException("خروجی OGG در این نسخه پشتیبانی نمی‌شود؛ از MP3/WAV/M4A استفاده کنید.")
     }
 }

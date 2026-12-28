@@ -15,10 +15,15 @@ import com.ava.studio.domain.model.RecordingState
 import com.ava.studio.domain.model.SourceType
 import com.ava.studio.domain.model.StorageStats
 import com.ava.studio.domain.model.StoppedRecording
+import com.ava.studio.domain.model.Transcript
+import com.ava.studio.domain.model.TranscriptSegment
+import com.ava.studio.domain.model.TranscriptStatus
 import com.ava.studio.domain.repository.RecordingRepository
 import com.ava.studio.domain.repository.SettingsRepository
+import com.ava.studio.domain.repository.TranscriptRepository
 import com.ava.studio.domain.usecase.DeleteRecordingsUseCase
 import com.ava.studio.domain.usecase.SaveRecordingUseCase
+import com.ava.studio.feature.transcription.LiveTranscriber
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,6 +43,8 @@ class DashboardViewModel @Inject constructor(
     private val engine: RecorderEngine,
     private val settingsRepository: SettingsRepository,
     recordingRepository: RecordingRepository,
+    private val transcriptRepository: TranscriptRepository,
+    private val liveTranscriber: LiveTranscriber,
     private val saveRecordingUseCase: SaveRecordingUseCase,
     private val deleteRecordingsUseCase: DeleteRecordingsUseCase,
     private val fileManager: AudioFileManager,
@@ -52,6 +59,15 @@ class DashboardViewModel @Inject constructor(
     val liveBookmarks: StateFlow<List<BookmarkMark>> = engine.liveBookmarks
     val lastStopped: StateFlow<StoppedRecording?> = engine.lastStopped
     val error: StateFlow<String?> = engine.error
+
+    /** Live dictation state (real partial text from TinyASR). */
+    val liveState: StateFlow<LiveTranscriber.LiveState> = liveTranscriber.state
+
+    private val _liveEnabled = MutableStateFlow(false)
+    val liveEnabled: StateFlow<Boolean> = _liveEnabled.asStateFlow()
+
+    private val _liveResult = MutableStateFlow<LiveTranscriber.FinalLiveResult?>(null)
+    val liveResult: StateFlow<LiveTranscriber.FinalLiveResult?> = _liveResult.asStateFlow()
 
     val settings: StateFlow<RecordSettings> = settingsRepository.recordSettings
         .stateIn(viewModelScope, SharingStarted.Eagerly, RecordSettings())
@@ -76,20 +92,53 @@ class DashboardViewModel @Inject constructor(
         if (engine.start(settings.value)) {
             RecordingService.start(appContext)
             refreshMic()
+            if (_liveEnabled.value) activateLive()
+        }
+    }
+
+    /** Enables/disables real-time dictation for the current recording session. */
+    fun setLiveTranscription(enabled: Boolean) {
+        _liveEnabled.value = enabled
+        if (enabled) {
+            if (engine.state.value is RecordingState.Recording) activateLive()
+        } else {
+            deactivateLive(discardResult = true)
+        }
+    }
+
+    private fun activateLive() {
+        engine.addPcmListener(liveTranscriber)
+        viewModelScope.launch { liveTranscriber.start() }
+    }
+
+    private fun deactivateLive(discardResult: Boolean) {
+        engine.removePcmListener(liveTranscriber)
+        viewModelScope.launch {
+            val result = liveTranscriber.stop()
+            _liveResult.value = if (discardResult) null else result
         }
     }
 
     fun pauseRecording() = engine.pause()
     fun resumeRecording() = engine.resume()
-    fun stopRecording() = engine.stop()
-    fun cancelRecording() = engine.cancel()
+    fun stopRecording() {
+        if (_liveEnabled.value && engine.state.value is RecordingState.Recording) {
+            deactivateLive(discardResult = false)
+        }
+        engine.stop()
+    }
+
+    fun cancelRecording() {
+        deactivateLive(discardResult = true)
+        engine.cancel()
+    }
     fun addBookmark() = engine.addBookmark()
     fun dismissError() = engine.dismissError()
 
     fun saveRecording(title: String, description: String = "") {
         val stopped = lastStopped.value ?: return
         viewModelScope.launch {
-            saveRecordingUseCase(
+            val saved = saveRecordingUseCase(
                 stopped = stopped,
                 title = title,
                 description = description,
@@ -97,12 +146,43 @@ class DashboardViewModel @Inject constructor(
                 originalRecordingId = null,
                 peaks = stopped.peaks
             )
+            // Link the live dictation result to the saved recording (Issue #7 D).
+            _liveResult.value?.let { live ->
+                saveLiveTranscript(saved, live)
+                _liveResult.value = null
+            }
             engine.consumeStopped()
         }
     }
 
+    private suspend fun saveLiveTranscript(recording: Recording, live: LiveTranscriber.FinalLiveResult) {
+        val now = System.currentTimeMillis()
+        transcriptRepository.insert(
+            Transcript(
+                id = java.util.UUID.randomUUID().toString(),
+                title = recording.title,
+                recordingId = recording.id,
+                audioPath = recording.filePath,
+                audioDurationMs = recording.durationMs,
+                audioSizeBytes = recording.fileSize,
+                language = "fa",
+                engine = "TinyASR",
+                engineVersion = "39021c5",
+                rawText = live.text,
+                editedText = "",
+                segments = live.segments,
+                createdAt = now,
+                updatedAt = now,
+                status = if (live.text.isBlank()) TranscriptStatus.FAILED else TranscriptStatus.READY
+            )
+        )
+    }
+
     fun discardRecording() {
         lastStopped.value?.let { File(it.tempPath).delete() }
+        if (_liveResult.value != null) {
+            _liveResult.value = null
+        }
         engine.consumeStopped()
     }
 

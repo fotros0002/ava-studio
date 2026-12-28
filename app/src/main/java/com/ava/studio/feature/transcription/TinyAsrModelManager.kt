@@ -29,6 +29,64 @@ class TinyAsrModelManager @Inject constructor(
 
     private val directory get() = File(context.noBackupFilesDir, "tinyasr").apply { mkdirs() }
 
+    /** Artifact metadata for the language/model manager UI (real sizes). */
+    data class ArtifactInfo(
+        val name: String,
+        val displayName: String,
+        val expectedBytes: Long,
+        val file: File
+    )
+
+    /**
+     * Real on-disk model states (Issue #7 C). CORRUPT means the file exists but
+     * its size differs from the pinned manifest — it must never be reported
+     * as ready; deleteModels() clears it for a clean re-download.
+     */
+    enum class ModelState { NOT_DOWNLOADED, DOWNLOADING, READY, CORRUPT }
+
+    data class LanguageModelState(
+        val state: ModelState,
+        val recognizer: ArtifactInfo,
+        val vad: ArtifactInfo
+    )
+
+    val recognizerInfo: ArtifactInfo
+        get() = ArtifactInfo(
+            name = "fa.tzf",
+            displayName = "مدل فارسی TinyASR",
+            expectedBytes = 35_815_700L,
+            file = File(directory, "fa.tzf")
+        )
+
+    val vadInfo: ArtifactInfo
+        get() = ArtifactInfo(
+            name = "silero_vad.onnx",
+            displayName = "مدل تشخیص گفتار Silero VAD",
+            expectedBytes = 1_936_861L,
+            file = File(directory, "silero_vad.onnx")
+        )
+
+    /** Current real state, computed from the pinned manifest sizes. */
+    fun currentState(): LanguageModelState {
+        val rec = recognizerInfo
+        val vad = vadInfo
+        val state = when {
+            !rec.file.isFile || rec.file.length() <= 0L || !vad.file.isFile || vad.file.length() <= 0L ->
+                ModelState.NOT_DOWNLOADED
+            rec.file.length() != rec.expectedBytes || vad.file.length() != vad.expectedBytes ->
+                ModelState.CORRUPT
+            else -> ModelState.READY
+        }
+        return LanguageModelState(state, rec, vad)
+    }
+
+    /** Deletes all model artifacts (user-initiated removal / corrupt recovery). */
+    fun deleteModels(): Int {
+        var deleted = 0
+        directory.listFiles()?.forEach { f -> if (f.delete()) deleted++ }
+        return deleted
+    }
+
     suspend fun ensureModels(onProgress: (String, Float) -> Unit = { _, _ -> }): Models =
         withContext(Dispatchers.IO) {
             val model = ensureArtifact(
@@ -86,7 +144,42 @@ class TinyAsrModelManager @Inject constructor(
         return output
     }
 
+    /** Retry transient failures (HTTP 5xx, IO errors) with exponential backoff. */
+    private const val DOWNLOAD_ATTEMPTS = 4
+
     private suspend fun downloadVerified(
+        source: String,
+        destination: File,
+        expectedBytes: Long,
+        expectedGitBlobSha1: String,
+        onProgress: (Float) -> Unit
+    ) {
+        var lastError: Throwable? = null
+        repeat(DOWNLOAD_ATTEMPTS) { attempt ->
+            if (attempt > 0) {
+                onProgress(0f)
+                kotlinx.coroutines.delay(2_000L * (1 shl (attempt - 1))) // 2s, 4s, 8s
+            }
+            try {
+                downloadOnce(source, destination, expectedBytes, expectedGitBlobSha1, onProgress)
+                return
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: java.io.IOException) {
+                // transient (HTTP 5xx, connection resets): retryable
+                lastError = error
+            } catch (error: Throwable) {
+                // permanent (HTTP 4xx, verification mismatch): fail immediately
+                throw error
+            }
+        }
+        throw IllegalStateException(
+            "دانلود مدل پس از $DOWNLOAD_ATTEMPTS تلاش ناموفق بود: ${lastError?.message}",
+            lastError
+        )
+    }
+
+    private suspend fun downloadOnce(
         source: String,
         destination: File,
         expectedBytes: Long,
@@ -102,6 +195,9 @@ class TinyAsrModelManager @Inject constructor(
         }
         try {
             connection.connect()
+            if (connection.responseCode >= 500) {
+                throw java.io.IOException("سرور مدل موقتاً پاسخگو نیست (HTTP ${connection.responseCode})")
+            }
             check(connection.responseCode in 200..299) {
                 "دریافت مدل ناموفق بود: HTTP ${connection.responseCode}"
             }

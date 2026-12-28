@@ -1,14 +1,20 @@
 package com.ava.studio.domain.model
 
-/** Supported output formats. MP3 is the primary/default format. */
+/** Supported output formats. MP3 is the primary/default format.
+ *  OGG is import/metadata-only: the app can archive and share Ogg Opus files
+ *  that were imported, but cannot record or encode to OGG itself. */
 enum class AudioFormat(val extension: String, val mimeType: String, val displayName: String) {
     MP3("mp3", "audio/mpeg", "MP3"),
     WAV("wav", "audio/wav", "WAV"),
-    M4A("m4a", "audio/mp4", "M4A");
+    M4A("m4a", "audio/mp4", "M4A"),
+    OGG("oga", "audio/ogg", "OGG");
 
     companion object {
-        fun fromExtension(ext: String?): AudioFormat? =
-            entries.firstOrNull { it.extension.equals(ext?.lowercase(), ignoreCase = true) }
+        fun fromExtension(ext: String?): AudioFormat? {
+            // .opus (Opus inside Ogg) and .oga/.ogg are the same container here
+            val normalized = ext?.lowercase()?.let { if (it == "opus" || it == "ogg") "oga" else it }
+            return entries.firstOrNull { it.extension.equals(normalized, ignoreCase = true) }
+        }
     }
 }
 

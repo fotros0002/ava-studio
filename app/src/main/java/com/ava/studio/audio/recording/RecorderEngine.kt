@@ -77,6 +77,21 @@ class RecorderEngine @Inject constructor(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    /** Real-time PCM tap for live transcription (Issue #7 B live dictation). */
+    interface PcmListener {
+        fun onPcm(pcm: ShortArray, frames: Int, sampleRateHz: Int, channels: Int)
+    }
+
+    private val pcmListeners = mutableListOf<PcmListener>()
+
+    fun addPcmListener(listener: PcmListener) {
+        synchronized(pcmListeners) { pcmListeners.add(listener) }
+    }
+
+    fun removePcmListener(listener: PcmListener) {
+        synchronized(pcmListeners) { pcmListeners.remove(listener) }
+    }
+
     private var audioRecord: AudioRecord? = null
     private var encoder: AutoCloseable? = null
     private var tempFile: java.io.File? = null
@@ -176,6 +191,11 @@ class RecorderEngine @Inject constructor(
                 )
                 OutputFormat.WAV -> WavStreamWriter(file, sampleRateHz, channels)
                 OutputFormat.M4A -> AacStreamEncoder(file, sampleRateHz, channels, settings.bitrate.kbps)
+                // OGG recording is not supported (no encoder) — fail honestly.
+                OutputFormat.OGG -> {
+                    _error.value = "ضبط با فرمت OGG پشتیبانی نمی‌شود؛ از MP3/WAV/M4A استفاده کنید."
+                    return false
+                }
             }
         } catch (t: Throwable) {
             _error.value = "ایجاد رمزگذار صوت ناموفق بود: ${t.message}"
@@ -233,6 +253,13 @@ class RecorderEngine @Inject constructor(
                     is StreamingMp3Encoder -> enc.encode(pcm, frames)
                     is WavStreamWriter -> enc.encode(pcm, read)
                     is AacStreamEncoder -> enc.encode(pcm, frames)
+                }
+
+                // Live transcription tap (real PCM, same thread-safe read)
+                synchronized(pcmListeners) {
+                    pcmListeners.forEach { listener ->
+                        runCatching { listener.onPcm(pcm, frames, sampleRateHz, channels) }
+                    }
                 }
 
                 // Approximate live temp size (~1 Hz)

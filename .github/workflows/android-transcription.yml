@@ -93,8 +93,8 @@ jobs:
           script: |
             adb root || true
             adb wait-for-device
-            ./gradlew --no-daemon connectedDebugAndroidTest > instrumentation.log 2>&1
-            code=$?
+            code=0
+            ./gradlew --no-daemon connectedDebugAndroidTest > instrumentation.log 2>&1 || code=$?
             tail -n 40 instrumentation.log
             mkdir -p e2e-out
             adb root || true

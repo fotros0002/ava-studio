@@ -40,12 +40,16 @@ import com.ava.studio.feature.about.AboutScreen
 import com.ava.studio.feature.dashboard.DashboardScreen
 import com.ava.studio.feature.dashboard.RecordScreen
 import com.ava.studio.feature.editor.EditorScreen
+import com.ava.studio.feature.export.ExportScreen
 import com.ava.studio.feature.help.HelpScreen
+import com.ava.studio.feature.languages.LanguagesScreen
 import com.ava.studio.feature.more.MoreScreen
 import com.ava.studio.feature.player.PlayerScreen
 import com.ava.studio.feature.recordings.RecordingsScreen
 import com.ava.studio.feature.settings.SettingsScreen
+import com.ava.studio.feature.texteditor.TextEditorScreen
 import com.ava.studio.feature.transcription.TranscriptionScreen
+import com.ava.studio.feature.transcripts.TranscriptsScreen
 
 enum class TopLevelDest(
     val route: String,
@@ -176,7 +180,11 @@ private fun AvaNavHost(navController: NavHostController, modifier: Modifier) {
         composable(TopLevelDest.DASHBOARD.route) {
             DashboardScreen(
                 onOpenPlayer = { id -> navController.navigate("player/$id") },
-                onOpenEditor = { id -> navController.navigate("editor?rid=$id") }
+                onOpenEditor = { id -> navController.navigate("editor?rid=$id") },
+                onOpenFileTranscription = { navController.navigate("transcription") },
+                onOpenLiveSpeech = { navController.navigate(TopLevelDest.RECORD.route) },
+                onOpenTranscripts = { navController.navigate("transcripts") },
+                onOpenLanguages = { navController.navigate("languages") }
             )
         }
         composable(TopLevelDest.RECORD.route) { RecordScreen() }
@@ -219,6 +227,39 @@ private fun AvaNavHost(navController: NavHostController, modifier: Modifier) {
         composable("settings") { SettingsScreen(onBack = { navController.popBackStack() }) }
         composable("help") { HelpScreen(onBack = { navController.popBackStack() }) }
         composable("about") { AboutScreen(onBack = { navController.popBackStack() }) }
-        composable("transcription") { TranscriptionScreen(onBack = { navController.popBackStack() }) }
+        composable("transcription") {
+            TranscriptionScreen(
+                onBack = { navController.popBackStack() },
+                onOpenTranscript = { tid -> navController.navigate("text-editor/$tid") },
+                onOpenExport = { tid -> navController.navigate("export/$tid") }
+            )
+        }
+        composable("transcripts") {
+            TranscriptsScreen(
+                onOpenEditor = { tid -> navController.navigate("text-editor/$tid") },
+                onOpenExport = { tid -> navController.navigate("export/$tid") },
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable(
+            route = "text-editor/{tid}",
+            arguments = listOf(navArgument("tid") { type = NavType.StringType })
+        ) {
+            TextEditorScreen(
+                transcriptId = it.arguments?.getString("tid") ?: "",
+                onBack = { navController.popBackStack() },
+                onOpenExport = { tid -> navController.navigate("export/$tid") }
+            )
+        }
+        composable(
+            route = "export/{tid}",
+            arguments = listOf(navArgument("tid") { type = NavType.StringType })
+        ) {
+            ExportScreen(
+                transcriptId = it.arguments?.getString("tid") ?: "",
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable("languages") { LanguagesScreen(onBack = { navController.popBackStack() }) }
     }
 }

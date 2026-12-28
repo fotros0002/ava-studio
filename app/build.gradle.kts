@@ -101,6 +101,9 @@ dependencies {
     implementation(libs.media3.common)
 
     testImplementation(libs.junit4)
+    // Real org.json for JVM unit tests (the android.jar stub throws).
+    testImplementation("org.json:json:20240303")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
 
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.junit)
