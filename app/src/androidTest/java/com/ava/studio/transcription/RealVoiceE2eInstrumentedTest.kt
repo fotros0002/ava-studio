@@ -155,15 +155,24 @@ class RealVoiceE2eInstrumentedTest {
             val extDir = File(ext, "e2e_out").apply { mkdirs() }
             File(extDir, "real_voice_report.json").writeText(json)
         }
-        // /data/local/tmp survives the automatic post-test APK uninstall —
-        // the CI creates this world-writable dir BEFORE running the tests.
-        runCatching {
-            val shared = File("/data/local/tmp/ava_e2e_out")
-            if (shared.isDirectory && shared.canWrite()) {
-                File(shared, "real_voice_report.json").writeText(json)
-            }
-        }
+        // MediaStore Downloads survives the automatic post-test APK uninstall
+        // (scoped storage allows writing own files to /sdcard/Download).
+        writeViaMediaStore("ava_e2e_real_voice_report.json", json)
         Log.i(TAG, "REAL_VOICE_REPORT_JSON $report")
+    }
+
+    private fun writeViaMediaStore(name: String, json: String) {
+        runCatching {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/json")
+                put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+            }
+            val uri = context.contentResolver
+                .insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return@runCatching
+            context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
+        }
     }
 
     /** Byte-for-byte replica of TranscriptionViewModel.streamPcm streaming math. */

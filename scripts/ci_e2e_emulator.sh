@@ -43,23 +43,42 @@ sleep 3
 # files can be cat'ed directly. Fallbacks: run-as (non-root), adb pull
 # of the app-external mirrors, then an explicit visible marker.
 for name in transcription_report real_voice_report; do
-  # 1. /data/local/tmp (survives the post-test uninstall)
-  adb exec-out cat /data/local/tmp/ava_e2e_out/$name.json > "e2e-out/$name.json" 2>/dev/null || true
-  if [ ! -s "e2e-out/$name.json" ] || grep -q "No such file" "e2e-out/$name.json" 2>/dev/null; then
-    # 2. app-internal file (root cat — run-as fails on root adbd images)
+  # 1. MediaStore /sdcard/Download copy written by the test — survives the
+  #    post-test APK uninstall (tests may keep running after uninstall risk).
+  adb pull /sdcard/Download/ava_e2e_$name.json "e2e-out/$name.json" 2>/dev/null || true
+  if [ ! -s "e2e-out/$name.json" ]; then
+    # 2. /data/local/tmp (survives uninstall; SELinux usually blocks app writes)
+    adb exec-out cat /data/local/tmp/ava_e2e_out/$name.json > "e2e-out/$name.json" 2>/dev/null || true
+  fi
+  if [ ! -s "e2e-out/$name.json" ]; then
+    # 3. app-internal file (root cat — run-as fails on root adbd images)
     INT=/data/data/com.ava.studio/files/e2e_out/$name.json
     EXT=/sdcard/Android/data/com.ava.studio/files/e2e_out/$name.json
     adb exec-out cat "$INT" > "e2e-out/$name.json" 2>/dev/null || true
-    if [ ! -s "e2e-out/$name.json" ] || grep -q "No such file" "e2e-out/$name.json" 2>/dev/null; then
-      # 3. run-as (debuggable app, non-root adbd)
+    if [ ! -s "e2e-out/$name.json" ]; then
+      # 4. run-as (debuggable app, non-root adbd)
       adb shell run-as com.ava.studio cat "files/e2e_out/$name.json" > "e2e-out/$name.json" 2>/dev/null || true
     fi
-    if [ ! -s "e2e-out/$name.json" ] || grep -q "No such file" "e2e-out/$name.json" 2>/dev/null; then
-      # 4. app-external mirror via adb pull
+    if [ ! -s "e2e-out/$name.json" ]; then
+      # 5. app-external mirror via adb pull
       adb pull "$EXT" "e2e-out/$name.json" 2>/dev/null || true
     fi
   fi
-  if [ ! -s "e2e-out/$name.json" ] || grep -q "No such file" "e2e-out/$name.json" 2>/dev/null; then
+  if [ ! -s "e2e-out/$name.json" ]; then
+    # 4. logcat ring buffer (survives uninstall; tests always log the JSON)
+    if [ ! -f e2e-out/logcat_dump.txt ]; then
+      adb logcat -d -s AVA-E2E:I AVA-E2E-REAL:I > e2e-out/logcat_dump.txt 2>/dev/null || true
+    fi
+    if [ "$name" = transcription_report ]; then
+      LINE=$(grep -o "E2E_REPORT_JSON .*" e2e-out/logcat_dump.txt | tail -1 | sed 's/^E2E_REPORT_JSON //')
+    else
+      LINE=$(grep -o "REAL_VOICE_REPORT_JSON .*" e2e-out/logcat_dump.txt | tail -1 | sed 's/^REAL_VOICE_REPORT_JSON //')
+    fi
+    if [ -n "$LINE" ]; then
+      printf '%s\n' "$LINE" > "e2e-out/$name.json"
+    fi
+  fi
+  if [ ! -s "e2e-out/$name.json" ]; then
     echo "(no $name produced on device)" > "e2e-out/$name.json"
   fi
 done

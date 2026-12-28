@@ -172,12 +172,20 @@ class TinyAsrPipelineInstrumentedTest {
                 val extDir = File(ext, "e2e_out").apply { mkdirs() }
                 File(extDir, "transcription_report.json").writeText(report.toString(2))
             }
-            // /data/local/tmp survives the automatic post-test APK uninstall —
-            // the CI creates this world-writable dir BEFORE running the tests.
+            // MediaStore Downloads survives the automatic post-test APK uninstall
+            // (scoped storage allows writing own files to /sdcard/Download).
             runCatching {
-                val shared = File("/data/local/tmp/ava_e2e_out")
-                if (shared.isDirectory && shared.canWrite()) {
-                    File(shared, "transcription_report.json").writeText(report.toString(2))
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "ava_e2e_transcription_report.json")
+                    put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/json")
+                    put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = context.contentResolver
+                    .insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    context.contentResolver.openOutputStream(uri)?.use {
+                        it.write(report.toString(2).toByteArray())
+                    }
                 }
             }
             Log.i(TAG, "report written to ${reportFile.absolutePath}")
