@@ -276,7 +276,7 @@ class TranscriptionViewModel @Inject constructor(
                     }
                 }
             }
-            if (size == 0L) size = runCatching { context.contentResolver.openInputStream(uri)?.available() ?: 0 }.getOrDefault(0L)
+            if (size == 0L) size = runCatching { context.contentResolver.openInputStream(uri)?.available()?.toLong() ?: 0L }.getOrDefault(0L)
             Pair(name, size)
         }
 

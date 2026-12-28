@@ -13,6 +13,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ArrayBlockingQueue
@@ -169,6 +170,7 @@ class LiveTranscriber @Inject constructor(
     }
 
     private fun processChunk(chunk: ShortArray) {
+        if (fileHandle == 0L) return // session already freed (cancel/stop race guard)
         val channels = max(1, sourceChannels)
         val frames = chunk.size / channels
         val batch = FloatArray(8_000)
@@ -202,6 +204,7 @@ class LiveTranscriber @Inject constructor(
     }
 
     private suspend fun drainEngineSegments() {
+        if (fileHandle == 0L) return // session already freed (cancel/stop race guard)
         while (true) {
             val json = engine.next(fileHandle) ?: break
             val text = StringBuilder(_state.value.partialText)
