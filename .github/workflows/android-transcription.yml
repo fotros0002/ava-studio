@@ -99,13 +99,28 @@ jobs:
             mkdir -p e2e-out
             adb root || true
             sleep 3
-            adb shell run-as com.ava.studio cat files/e2e_out/transcription_report.json > e2e-out/transcription_report.json || echo "(no e2e_out produced on device)"
+            # Layered pull of the on-device E2E report. On emulator images where
+            # adbd runs as root, run-as fails with "unknown package"; as root the
+            # file can be cat'ed directly. Fallbacks: run-as (non-root), adb pull
+            # of the app-external mirror, then an explicit visible marker.
+            INT=/data/data/com.ava.studio/files/e2e_out/transcription_report.json
+            EXT=/sdcard/Android/data/com.ava.studio/files/e2e_out/transcription_report.json
+            adb exec-out cat "$INT" > e2e-out/transcription_report.json 2>/dev/null || true
+            if [ ! -s e2e-out/transcription_report.json ]; then
+              adb shell run-as com.ava.studio cat files/e2e_out/transcription_report.json > e2e-out/transcription_report.json 2>/dev/null || true
+            fi
+            if [ ! -s e2e-out/transcription_report.json ]; then
+              adb pull "$EXT" e2e-out/transcription_report.json 2>/dev/null || true
+            fi
+            if [ ! -s e2e-out/transcription_report.json ]; then
+              echo "(no e2e_out produced on device)" > e2e-out/transcription_report.json
+            fi
             exit $code
 
       - name: Publish E2E transcription report to job summary
         if: always()
         run: |
-          if [ -f e2e-out/transcription_report.json ]; then
+          if [ -s e2e-out/transcription_report.json ] && ! grep -q "(no e2e_out produced on device)" e2e-out/transcription_report.json; then
             {
               echo "## On-device Persian transcription (E2E)"
               echo '```json'

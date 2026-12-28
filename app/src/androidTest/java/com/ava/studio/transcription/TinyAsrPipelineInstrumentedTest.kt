@@ -166,6 +166,12 @@ class TinyAsrPipelineInstrumentedTest {
             outDir.mkdirs()
             val reportFile = File(outDir, "transcription_report.json")
             reportFile.writeText(report.toString(2))
+            // Mirrored copy in the app's external files dir so CI can pull it with a
+            // plain `adb pull` even when `run-as` is unavailable (root adbd images).
+            context.getExternalFilesDir(null)?.let { ext ->
+                val extDir = File(ext, "e2e_out").apply { mkdirs() }
+                File(extDir, "transcription_report.json").writeText(report.toString(2))
+            }
             Log.i(TAG, "report written to ${reportFile.absolutePath}")
             // The full JSON also goes to logcat so CI can capture it even if the
             // external-storage pull path is unavailable.
