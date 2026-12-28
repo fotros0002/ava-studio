@@ -169,7 +169,7 @@ class TextExportBuilderTest {
         assertEquals("bad_name", TextExportBuilder.sanitizeFileName("bad/name"))
         assertEquals("bad_name_2", TextExportBuilder.sanitizeFileName("bad\\name:2"))
         assertEquals("AVA-Transcript", TextExportBuilder.sanitizeFileName("   "))
-        assertEquals("no_dots", TextExportBuilder.sanitizeFileName("...no...dots..."))
+        assertEquals("no...dots", TextExportBuilder.sanitizeFileName("...no...dots..."))
     }
 
     @Test

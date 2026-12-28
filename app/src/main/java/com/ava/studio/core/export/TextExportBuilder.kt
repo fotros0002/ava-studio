@@ -71,9 +71,12 @@ object TextExportBuilder {
             trimmed.startsWith("#") -> trimmed.replaceFirst("#", "\\#")
             trimmed.startsWith(">") -> trimmed.replaceFirst(">", "\\>")
             Regex("^([-*+]) ").containsMatchIn(trimmed) ->
-                trimmed.replaceFirst(Regex("^([-*+]) "), "\\$1 ")
+                // lambda replacement: avoids regex-replacement string escaping traps
+                Regex("^([-*+]) ").replaceFirst(trimmed) { m -> "\\${m.groupValues[1]} " }
             Regex("^(\\d{1,9}[.)]) ").containsMatchIn(trimmed) ->
-                trimmed.replaceFirst(Regex("^(\\d{1,9})([.)]) "), "$1\\$2 ")
+                Regex("^(\\d{1,9})([.)]) ").replaceFirst(trimmed) { m ->
+                    "${m.groupValues[1]}\\${m.groupValues[2]} "
+                }
             trimmed.startsWith("```") -> "\\" + trimmed
             else -> trimmed
         }
