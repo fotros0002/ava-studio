@@ -75,8 +75,9 @@ def main() -> int:
                     raise ValueError("empty body from direct link")
                 partial.write_bytes(body)
                 entries = verify_zip(partial)
+                size = partial.stat().st_size
                 partial.replace(OUT)
-                print(f"OK: {OUT} bytes={partial.stat().st_size} entries={entries}")
+                print(f"OK: {OUT} bytes={size} entries={entries}")
                 browser.close()
                 return 0
             except Exception as exc:  # noqa: BLE001
@@ -105,8 +106,9 @@ def main() -> int:
                     raise ValueError("empty body")
                 partial.write_bytes(body)
                 entries = verify_zip(partial)
+                size = partial.stat().st_size
                 partial.replace(OUT)
-                print(f"OK (api fallback): {OUT} bytes={partial.stat().st_size} entries={entries}")
+                print(f"OK (api fallback): {OUT} bytes={size} entries={entries}")
                 browser.close()
                 return 0
             except Exception as exc:  # noqa: BLE001
