@@ -82,6 +82,40 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Download Voice.zip via Playwright (real Picofile page)
+        id: voice
+        continue-on-error: true
+        run: |
+          pip install --quiet playwright==1.57.0
+          python3 -m playwright install chromium --with-deps >/dev/null 2>&1 || python3 -m playwright install chromium
+          python3 scripts/picofile_download.py /tmp/Voice.zip
+          echo "available=true" >> "$GITHUB_OUTPUT"
+
+      - name: Extract and push voice files to the device
+        if: steps.voice.outcome == 'success'
+        run: |
+          mkdir -p /tmp/ava_e2e
+          python3 - << 'PY'
+          import zipfile, hashlib, json, shutil, pathlib
+          zf = zipfile.ZipFile('/tmp/Voice.zip')
+          bad = zf.testzip()
+          assert bad is None, f'corrupt entry: {bad}'
+          manifest = []
+          for info in zf.infolist():
+              if info.is_dir():
+                  continue
+              data = zf.read(info.filename)
+              target = pathlib.Path('/tmp/ava_e2e') / pathlib.Path(info.filename).name
+              target.write_bytes(data)
+              manifest.append({
+                  'file': target.name,
+                  'bytes': len(data),
+                  'sha256': hashlib.sha256(data).hexdigest(),
+              })
+          pathlib.Path('/tmp/ava_e2e_manifest.json').write_text(json.dumps(manifest, indent=1))
+          print(json.dumps(manifest, indent=1))
+          PY
+
       - name: Run instrumented E2E tests (real TinyASR on emulator)
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -93,43 +127,61 @@ jobs:
           script: |
             adb root || true
             adb wait-for-device
+            # Real Voice.zip audio (when downloaded) for the real-voice E2E test
+            if [ -d /tmp/ava_e2e ] && [ -n "$(ls -A /tmp/ava_e2e 2>/dev/null)" ]; then
+              adb shell mkdir -p /data/local/tmp/ava_e2e
+              adb push /tmp/ava_e2e/. /data/local/tmp/ava_e2e/
+              adb shell chmod -R 644 /data/local/tmp/ava_e2e
+            fi
             code=0
             ./gradlew --no-daemon connectedDebugAndroidTest > instrumentation.log 2>&1 || code=$?
             tail -n 40 instrumentation.log
             mkdir -p e2e-out
             adb root || true
             sleep 3
-            # Layered pull of the on-device E2E report. On emulator images where
+            # Layered pull of the on-device E2E reports. On emulator images where
             # adbd runs as root, run-as fails with "unknown package"; as root the
-            # file can be cat'ed directly. Fallbacks: run-as (non-root), adb pull
-            # of the app-external mirror, then an explicit visible marker.
-            INT=/data/data/com.ava.studio/files/e2e_out/transcription_report.json
-            EXT=/sdcard/Android/data/com.ava.studio/files/e2e_out/transcription_report.json
-            adb exec-out cat "$INT" > e2e-out/transcription_report.json 2>/dev/null || true
-            if [ ! -s e2e-out/transcription_report.json ]; then
-              adb shell run-as com.ava.studio cat files/e2e_out/transcription_report.json > e2e-out/transcription_report.json 2>/dev/null || true
-            fi
-            if [ ! -s e2e-out/transcription_report.json ]; then
-              adb pull "$EXT" e2e-out/transcription_report.json 2>/dev/null || true
-            fi
-            if [ ! -s e2e-out/transcription_report.json ]; then
-              echo "(no e2e_out produced on device)" > e2e-out/transcription_report.json
-            fi
+            # files can be cat'ed directly. Fallbacks: run-as (non-root), adb pull
+            # of the app-external mirrors, then an explicit visible marker.
+            for name in transcription_report real_voice_report; do
+              INT=/data/data/com.ava.studio/files/e2e_out/$name.json
+              EXT=/sdcard/Android/data/com.ava.studio/files/e2e_out/$name.json
+              adb exec-out cat "$INT" > e2e-out/$name.json 2>/dev/null || true
+              if [ ! -s e2e-out/$name.json ]; then
+                adb shell run-as com.ava.studio cat files/e2e_out/$name.json > e2e-out/$name.json 2>/dev/null || true
+              fi
+              if [ ! -s e2e-out/$name.json ]; then
+                adb pull "$EXT" e2e-out/$name.json 2>/dev/null || true
+              fi
+              if [ ! -s e2e-out/$name.json ]; then
+                echo "(no $name produced on device)" > e2e-out/$name.json
+              fi
+            done
             exit $code
 
       - name: Publish E2E transcription report to job summary
         if: always()
         run: |
-          if [ -s e2e-out/transcription_report.json ] && ! grep -q "(no e2e_out produced on device)" e2e-out/transcription_report.json; then
-            {
-              echo "## On-device Persian transcription (E2E)"
-              echo '```json'
-              cat e2e-out/transcription_report.json
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+          for name in transcription_report real_voice_report; do
+            echo "## $name (on-device E2E)" >> "$GITHUB_STEP_SUMMARY"
+            if [ -s e2e-out/$name.json ] && ! grep -q "(no " e2e-out/$name.json; then
+              {
+                echo '```json'
+                cat e2e-out/$name.json
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "(report not produced - instrumented tests did not run, failed, or the real-voice archive was unavailable)" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          if [ -f /tmp/ava_e2e_manifest.json ]; then
+            echo "## Voice.zip integrity manifest (CI download)" >> "$GITHUB_STEP_SUMMARY"
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            cat /tmp/ava_e2e_manifest.json >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "## On-device Persian transcription (E2E)" >> "$GITHUB_STEP_SUMMARY"
-            echo "(report not produced - instrumented tests did not run or failed)" >> "$GITHUB_STEP_SUMMARY"
+            echo "## Voice.zip integrity manifest (CI download)" >> "$GITHUB_STEP_SUMMARY"
+            echo "(Picofile download failed in this run — real-voice test recorded a transparent skip)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload test results, logs and E2E report
