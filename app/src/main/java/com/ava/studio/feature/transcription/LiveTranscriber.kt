@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -221,10 +222,12 @@ class LiveTranscriber @Inject constructor(
                 val item = array.optJSONObject(i) ?: continue
                 val word = item.optString("text")
                 if (word.isBlank()) continue
-                val startMs = (item.optDouble("start", Double.NaN) * 1000).toLong()
-                val endMs = (item.optDouble("end", Double.NaN) * 1000).toLong()
-                if (!startMs.isNaN() && !endMs.isNaN()) {
-                    out.add(TranscriptSegment(word, startMs.coerceAtLeast(0), endMs.coerceAtLeast(startMs)))
+                val startSec = item.optDouble("start", Double.NaN)
+                val endSec = item.optDouble("end", Double.NaN)
+                if (!startSec.isNaN() && !endSec.isNaN()) {
+                    val startMs = (startSec * 1000).toLong().coerceAtLeast(0)
+                    val endMs = (endSec * 1000).toLong().coerceAtLeast(startMs)
+                    out.add(TranscriptSegment(word, startMs, endMs))
                 }
                 if (text.isNotEmpty() && !word.startsWith("\n")) text.append(' ')
                 text.append(word)

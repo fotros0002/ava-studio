@@ -137,10 +137,12 @@ class TranscriptionViewModel @Inject constructor(
                         val word = item.optString("text")
                         if (word.isBlank()) continue
                         // Real engine timestamps (seconds) -> milliseconds
-                        val startMs = (item.optDouble("start", Double.NaN) * 1000).toLong()
-                        val endMs = (item.optDouble("end", Double.NaN) * 1000).toLong()
-                        if (!startMs.isNaN() && !endMs.isNaN()) {
-                            segments.add(TranscriptSegment(word, startMs.coerceAtLeast(0), endMs.coerceAtLeast(startMs)))
+                        val startSec = item.optDouble("start", Double.NaN)
+                        val endSec = item.optDouble("end", Double.NaN)
+                        if (!startSec.isNaN() && !endSec.isNaN()) {
+                            val startMs = (startSec * 1000).toLong().coerceAtLeast(0)
+                            val endMs = (endSec * 1000).toLong().coerceAtLeast(startMs)
+                            segments.add(TranscriptSegment(word, startMs, endMs))
                         }
                         if (text.isNotEmpty() && !word.startsWith("\n")) text.append(' ')
                         text.append(word)
@@ -154,7 +156,7 @@ class TranscriptionViewModel @Inject constructor(
                 // Archive the case: audio file + immutable transcript row (Issue #7 D)
                 val saved = archiveCase(
                     cacheFile = inputFile,
-                    formatExtension = fileMeta.first?.substringAfterLast('.', null),
+                    formatExtension = fileMeta.first?.substringAfterLast('.'),
                     durationMs = decoded.durationMs,
                     sampleRate = decoded.sampleRate,
                     peaks = decoded.peaks,
@@ -355,9 +357,10 @@ class TranscriptionViewModel @Inject constructor(
                     }
                     frames++
                     if (frames % (sampleRate * 5L) == 0L) {
-                        _state.value = _state.value.copy(
-                            progress = (file.length().toDouble().let { if (it <= 0) 0.0 else (frames * frameBytes / it).coerceIn(0.0, 1.0) }).toFloat()
-                        )
+                        val totalBytes = file.length().toDouble()
+                        val fraction: Double = if (totalBytes <= 0.0) 0.0
+                            else (frames * frameBytes / totalBytes).coerceIn(0.0, 1.0)
+                        _state.value = _state.value.copy(progress = fraction.toFloat())
                     }
                 }
             }

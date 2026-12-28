@@ -25,6 +25,11 @@ import javax.inject.Singleton
 class TinyAsrModelManager @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
+    /** Retry transient failures (HTTP 5xx, IO errors) with exponential backoff. */
+    private companion object {
+        const val DOWNLOAD_ATTEMPTS = 4
+    }
+
     data class Models(val recognizer: File, val vad: File)
 
     private val directory get() = File(context.noBackupFilesDir, "tinyasr").apply { mkdirs() }
@@ -143,9 +148,6 @@ class TinyAsrModelManager @Inject constructor(
         }
         return output
     }
-
-    /** Retry transient failures (HTTP 5xx, IO errors) with exponential backoff. */
-    private const val DOWNLOAD_ATTEMPTS = 4
 
     private suspend fun downloadVerified(
         source: String,

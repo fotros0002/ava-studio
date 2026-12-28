@@ -106,7 +106,7 @@ object TextExportBuilder {
 <w:document xmlns:w="$DOCX_NAMESPACE"><w:body>${paragraphs.joinToString("")}</w:body></w:document>"""
 
         val zip = ByteArrayOutputStream()
-        ZipOutputStream(zip.outputStream().buffered()).use { out ->
+        ZipOutputStream(zip.buffered()).use { out ->
             putEntry(out, "[Content_Types].xml", CONTENT_TYPES_XML)
             putEntry(out, "_rels/.rels", ROOT_RELS_XML)
             putEntry(out, "word/document.xml", documentXml)

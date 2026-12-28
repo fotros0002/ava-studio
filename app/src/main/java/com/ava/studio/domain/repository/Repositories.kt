@@ -5,6 +5,8 @@ import com.ava.studio.domain.model.Bookmark
 import com.ava.studio.domain.model.RecordSettings
 import com.ava.studio.domain.model.Recording
 import com.ava.studio.domain.model.ThemeMode
+import com.ava.studio.domain.model.Transcript
+import com.ava.studio.domain.model.TranscriptSort
 import kotlinx.coroutines.flow.Flow
 
 /** Contract for the recordings archive (Room-backed). */
