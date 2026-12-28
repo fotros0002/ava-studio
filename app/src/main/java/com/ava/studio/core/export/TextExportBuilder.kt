@@ -70,15 +70,23 @@ object TextExportBuilder {
         val escaped = when {
             trimmed.startsWith("#") -> trimmed.replaceFirst("#", "\\#")
             trimmed.startsWith(">") -> trimmed.replaceFirst(">", "\\>")
-            Regex("^([-*+]) ").containsMatchIn(trimmed) ->
-                // lambda replacement: avoids regex-replacement string escaping traps
-                Regex("^([-*+]) ").replaceFirst(trimmed) { m -> "\\${m.groupValues[1]} " }
-            Regex("^(\\d{1,9}[.)]) ").containsMatchIn(trimmed) ->
-                Regex("^(\\d{1,9})([.)]) ").replaceFirst(trimmed) { m ->
-                    "${m.groupValues[1]}\\${m.groupValues[2]} "
+            else -> {
+                // Escape the structural MARKER itself so the line stays literal
+                // text in CommonMark; explicit find+slice avoids the
+                // regex-replacement string escaping traps entirely.
+                val bullet = Regex("^([-*+]) ").find(trimmed)
+                val ordered = Regex("^(\\d{1,9})([.)]) ").find(trimmed)
+                when {
+                    bullet != null ->
+                        "\\" + bullet.groupValues[1] + " " +
+                            trimmed.substring(bullet.value.length)
+                    ordered != null ->
+                        ordered.groupValues[1] + "\\" + ordered.groupValues[2] + " " +
+                            trimmed.substring(ordered.value.length)
+                    trimmed.startsWith("```") -> "\\" + trimmed
+                    else -> trimmed
                 }
-            trimmed.startsWith("```") -> "\\" + trimmed
-            else -> trimmed
+            }
         }
         return leading + escaped
     }
