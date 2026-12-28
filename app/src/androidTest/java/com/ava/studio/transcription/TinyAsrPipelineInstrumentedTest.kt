@@ -172,6 +172,14 @@ class TinyAsrPipelineInstrumentedTest {
                 val extDir = File(ext, "e2e_out").apply { mkdirs() }
                 File(extDir, "transcription_report.json").writeText(report.toString(2))
             }
+            // /data/local/tmp survives the automatic post-test APK uninstall —
+            // the CI creates this world-writable dir BEFORE running the tests.
+            runCatching {
+                val shared = File("/data/local/tmp/ava_e2e_out")
+                if (shared.isDirectory && shared.canWrite()) {
+                    File(shared, "transcription_report.json").writeText(report.toString(2))
+                }
+            }
             Log.i(TAG, "report written to ${reportFile.absolutePath}")
             // The full JSON also goes to logcat so CI can capture it even if the
             // external-storage pull path is unavailable.

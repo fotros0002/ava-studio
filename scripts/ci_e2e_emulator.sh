@@ -24,6 +24,12 @@ if [ -d /tmp/ava_e2e ] && [ -n "$(ls -A /tmp/ava_e2e 2>/dev/null)" ]; then
   adb shell chmod -R 644 /data/local/tmp/ava_e2e
 fi
 
+# World-writable report dir on /data: connectedDebugAndroidTest UNINSTALLS
+# the app when it finishes (internal + external app files are wiped), so the
+# tests also write their reports here; this directory survives the uninstall.
+adb shell mkdir -p /data/local/tmp/ava_e2e_out
+adb shell chmod 777 /data/local/tmp/ava_e2e_out
+
 ./gradlew --no-daemon connectedDebugAndroidTest > instrumentation.log 2>&1 || code=$?
 
 tail -n 40 instrumentation.log
@@ -37,16 +43,23 @@ sleep 3
 # files can be cat'ed directly. Fallbacks: run-as (non-root), adb pull
 # of the app-external mirrors, then an explicit visible marker.
 for name in transcription_report real_voice_report; do
-  INT=/data/data/com.ava.studio/files/e2e_out/$name.json
-  EXT=/sdcard/Android/data/com.ava.studio/files/e2e_out/$name.json
-  adb exec-out cat "$INT" > "e2e-out/$name.json" 2>/dev/null || true
-  if [ ! -s "e2e-out/$name.json" ]; then
-    adb shell run-as com.ava.studio cat "files/e2e_out/$name.json" > "e2e-out/$name.json" 2>/dev/null || true
+  # 1. /data/local/tmp (survives the post-test uninstall)
+  adb exec-out cat /data/local/tmp/ava_e2e_out/$name.json > "e2e-out/$name.json" 2>/dev/null || true
+  if [ ! -s "e2e-out/$name.json" ] || grep -q "No such file" "e2e-out/$name.json" 2>/dev/null; then
+    # 2. app-internal file (root cat — run-as fails on root adbd images)
+    INT=/data/data/com.ava.studio/files/e2e_out/$name.json
+    EXT=/sdcard/Android/data/com.ava.studio/files/e2e_out/$name.json
+    adb exec-out cat "$INT" > "e2e-out/$name.json" 2>/dev/null || true
+    if [ ! -s "e2e-out/$name.json" ] || grep -q "No such file" "e2e-out/$name.json" 2>/dev/null; then
+      # 3. run-as (debuggable app, non-root adbd)
+      adb shell run-as com.ava.studio cat "files/e2e_out/$name.json" > "e2e-out/$name.json" 2>/dev/null || true
+    fi
+    if [ ! -s "e2e-out/$name.json" ] || grep -q "No such file" "e2e-out/$name.json" 2>/dev/null; then
+      # 4. app-external mirror via adb pull
+      adb pull "$EXT" "e2e-out/$name.json" 2>/dev/null || true
+    fi
   fi
-  if [ ! -s "e2e-out/$name.json" ]; then
-    adb pull "$EXT" "e2e-out/$name.json" 2>/dev/null || true
-  fi
-  if [ ! -s "e2e-out/$name.json" ]; then
+  if [ ! -s "e2e-out/$name.json" ] || grep -q "No such file" "e2e-out/$name.json" 2>/dev/null; then
     echo "(no $name produced on device)" > "e2e-out/$name.json"
   fi
 done

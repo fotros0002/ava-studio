@@ -155,6 +155,14 @@ class RealVoiceE2eInstrumentedTest {
             val extDir = File(ext, "e2e_out").apply { mkdirs() }
             File(extDir, "real_voice_report.json").writeText(json)
         }
+        // /data/local/tmp survives the automatic post-test APK uninstall —
+        // the CI creates this world-writable dir BEFORE running the tests.
+        runCatching {
+            val shared = File("/data/local/tmp/ava_e2e_out")
+            if (shared.isDirectory && shared.canWrite()) {
+                File(shared, "real_voice_report.json").writeText(json)
+            }
+        }
         Log.i(TAG, "REAL_VOICE_REPORT_JSON $report")
     }
 
