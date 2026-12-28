@@ -43,14 +43,19 @@ class RealVoiceE2eInstrumentedTest {
     private val context: Context get() = instrumentation.targetContext
     private val engine = TinyAsrNative()
 
-    private val sourceDir = File("/data/local/tmp/ava_e2e")
+    private val candidateDirs = listOf(
+        File("/sdcard/Download/ava_e2e"),   // pushed with READ_EXTERNAL_STORAGE granted
+        File("/data/local/tmp/ava_e2e")     // shell-readable; app read is SELinux-gated
+    )
 
     private val audioExtensions = setOf("oga", "ogg", "opus", "mp3", "wav", "m4a")
 
-    private fun voiceFiles(): List<File> =
-        sourceDir.listFiles()?.filter {
+    private fun voiceFiles(): List<File> = candidateDirs.firstNotNullOfOrNull { dir ->
+        val files = dir.listFiles()?.filter {
             it.isFile && it.extension.lowercase() in audioExtensions && it.length() > 0L
-        }?.sortedBy { it.name } ?: emptyList()
+        }?.sortedBy { it.name }?.takeIf { it.isNotEmpty() }
+        files
+    } ?: emptyList()
 
     @Test
     fun z_realVoiceArchiveTranscribesPersianSpeech() = runBlocking {
