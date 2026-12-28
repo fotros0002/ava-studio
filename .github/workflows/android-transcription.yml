@@ -205,3 +205,54 @@ jobs:
           name: app-debug-${{ github.sha }}
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
+
+  # Publishes the tested APK as a GitHub prerelease with checksums.
+  # The APK is the SAME artifact the android job built and tested — no rebuild.
+  release:
+    needs: android
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download tested APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: app-debug-${{ github.sha }}
+
+      - name: Compute SHA-256 and size
+        id: meta
+        run: |
+          SHA=$(sha256sum app-debug.apk | cut -d' ' -f1)
+          SIZE=$(stat -c%s app-debug.apk)
+          VERSION=$(unzip -p app-debug.apk META-INF/androidx.version.versioncode 2>/dev/null | head -c0; echo "")
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare release notes
+        run: |
+          {
+            echo "## AVA Studio ${{ github.sha }}"
+            echo ""
+            echo "Debug APK (alpha) built and tested by CI on commit \`${GITHUB_SHA::7}\`."
+            echo ""
+            echo "- **File:** app-debug.apk"
+            echo "- **SHA-256:** \`${{ steps.meta.outputs.sha }}\`"
+            echo "- **Size:** ${{ steps.meta.outputs.size }} bytes"
+            echo "- **ABIs:** arm64-v8a, armeabi-v7a, x86_64 (TinyASR native engine)"
+            echo ""
+            echo "Install notes: this is a debug-signed alpha build for testing."
+            echo "The first transcription run downloads the Persian model (~36 MB);"
+            echo "afterwards conversion runs fully offline."
+          } > release-notes.md
+          printf '%s  app-debug.apk\n' "${{ steps.meta.outputs.sha }}" > SHA256SUMS.txt
+
+      - name: Create/update GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="alpha-$(echo "$GITHUB_SHA" | cut -c1-7)"
+          gh release create "$TAG" --prerelease --draft=false \
+            --title "AVA Studio alpha ($TAG)" \
+            --notes-file release-notes.md \
+            app-debug.apk SHA256SUMS.txt || \
+          gh release upload "$TAG" --clobber app-debug.apk SHA256SUMS.txt
