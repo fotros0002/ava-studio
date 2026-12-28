@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# CI E2E emulator script (Issue #7 I).
+#
+# NOTE: reactivecircus/android-emulator-runner executes the `script:` block
+# LINE BY LINE (each line as its own `sh -c`), so multi-line if/then/fi and
+# multi-command control flow must live in a committed file like this one,
+# invoked as a single command.
+#
+# Steps:
+#  1. push the downloaded Voice.zip audio (if any) to the device
+#  2. run the instrumented tests (real TinyASR pipeline on the emulator)
+#  3. pull both E2E reports with layered fallbacks (root cat / run-as /
+#     external mirror), never silently empty
+set -u
+code=0
+
+adb root || true
+adb wait-for-device
+
+# Real Voice.zip audio (when downloaded by the earlier workflow step)
+if [ -d /tmp/ava_e2e ] && [ -n "$(ls -A /tmp/ava_e2e 2>/dev/null)" ]; then
+  adb shell mkdir -p /data/local/tmp/ava_e2e
+  adb push /tmp/ava_e2e/. /data/local/tmp/ava_e2e/
+  adb shell chmod -R 644 /data/local/tmp/ava_e2e
+fi
+
+./gradlew --no-daemon connectedDebugAndroidTest > instrumentation.log 2>&1 || code=$?
+
+tail -n 40 instrumentation.log
+
+mkdir -p e2e-out
+adb root || true
+sleep 3
+
+# Layered pull of the on-device E2E reports. On emulator images where
+# adbd runs as root, run-as fails with "unknown package"; as root the
+# files can be cat'ed directly. Fallbacks: run-as (non-root), adb pull
+# of the app-external mirrors, then an explicit visible marker.
+for name in transcription_report real_voice_report; do
+  INT=/data/data/com.ava.studio/files/e2e_out/$name.json
+  EXT=/sdcard/Android/data/com.ava.studio/files/e2e_out/$name.json
+  adb exec-out cat "$INT" > "e2e-out/$name.json" 2>/dev/null || true
+  if [ ! -s "e2e-out/$name.json" ]; then
+    adb shell run-as com.ava.studio cat "files/e2e_out/$name.json" > "e2e-out/$name.json" 2>/dev/null || true
+  fi
+  if [ ! -s "e2e-out/$name.json" ]; then
+    adb pull "$EXT" "e2e-out/$name.json" 2>/dev/null || true
+  fi
+  if [ ! -s "e2e-out/$name.json" ]; then
+    echo "(no $name produced on device)" > "e2e-out/$name.json"
+  fi
+done
+
+exit $code

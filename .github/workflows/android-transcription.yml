@@ -14,7 +14,10 @@ env:
 
 jobs:
   android:
-    runs-on: ubuntu-latest
+    # Pinned: Playwright has no chromium build for the ubuntu-26.04 runner
+    # image ("does not support chromium on ubuntu26.04-x64"); 24.04 is the
+    # last image with a matching Playwright platform.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -124,40 +127,9 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            adb root || true
-            adb wait-for-device
-            # Real Voice.zip audio (when downloaded) for the real-voice E2E test
-            if [ -d /tmp/ava_e2e ] && [ -n "$(ls -A /tmp/ava_e2e 2>/dev/null)" ]; then
-              adb shell mkdir -p /data/local/tmp/ava_e2e
-              adb push /tmp/ava_e2e/. /data/local/tmp/ava_e2e/
-              adb shell chmod -R 644 /data/local/tmp/ava_e2e
-            fi
-            code=0
-            ./gradlew --no-daemon connectedDebugAndroidTest > instrumentation.log 2>&1 || code=$?
-            tail -n 40 instrumentation.log
-            mkdir -p e2e-out
-            adb root || true
-            sleep 3
-            # Layered pull of the on-device E2E reports. On emulator images where
-            # adbd runs as root, run-as fails with "unknown package"; as root the
-            # files can be cat'ed directly. Fallbacks: run-as (non-root), adb pull
-            # of the app-external mirrors, then an explicit visible marker.
-            for name in transcription_report real_voice_report; do
-              INT=/data/data/com.ava.studio/files/e2e_out/$name.json
-              EXT=/sdcard/Android/data/com.ava.studio/files/e2e_out/$name.json
-              adb exec-out cat "$INT" > e2e-out/$name.json 2>/dev/null || true
-              if [ ! -s e2e-out/$name.json ]; then
-                adb shell run-as com.ava.studio cat files/e2e_out/$name.json > e2e-out/$name.json 2>/dev/null || true
-              fi
-              if [ ! -s e2e-out/$name.json ]; then
-                adb pull "$EXT" e2e-out/$name.json 2>/dev/null || true
-              fi
-              if [ ! -s e2e-out/$name.json ]; then
-                echo "(no $name produced on device)" > e2e-out/$name.json
-              fi
-            done
-            exit $code
+          # The runner executes `script:` line-by-line (each line its own sh -c),
+          # so ALL control flow lives in this committed script invoked once.
+          script: bash scripts/ci_e2e_emulator.sh
 
       - name: Publish E2E transcription report to job summary
         if: always()
