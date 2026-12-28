@@ -12,6 +12,10 @@
 | Silero VAD | same TinyASR upstream revision | MIT | downloaded with ASR runtime assets | Compressed artifact size and Git blob SHA-1 are pinned in `TinyAsrModelManager`. |
 | Shenava Rizeh v1.5 (experimental) | v1.5 | GPL-3.0 (per model card) | optional external model pack; not committed to Git | Persian fine-tune candidate; must be validated against the pinned TinyASR runtime before enabling. |
 | espeak-ng (test fixtures only) | 1.5x (system build) | GPL-3.0-or-later | `app/src/androidTest/assets/fa_espeak_clip*.wav` | Synthesized Persian speech used solely as instrumented-test fixtures. eSpeak-ng output audio is generated speech, not a copy of the program; the fixtures carry no eSpeak source code. Not shipped in production APKs. |
+| org.json (JVM) | 20240303 | JSON License (MIT-style, no-nonsense) | Gradle `testImplementation` | Test-only: real JSON parser for JVM unit tests (the android.jar stub throws). Not bundled in APKs. |
+| kotlinx-coroutines-test | 1.8.1 | Apache-2.0 | Gradle `testImplementation` | Test-only coroutine testing utilities. Not bundled in APKs. |
+| DOCX export builder | — | project code | `core/export/TextExportBuilder.kt` | In-house minimal OOXML writer (`java.util.zip`); deliberately NO third-party document library to keep the GPL dependency footprint unchanged. Output validated against LibreOffice. |
+| Playwright (CI only) | 1.57.0 | Apache-2.0 | `scripts/picofile_download.py` | CI-time browser automation for the Picofile Voice.zip download and upload flows. Test/release infrastructure only; not part of the app. |
 
 ## License and distribution notes
 
