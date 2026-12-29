@@ -1,9 +1,9 @@
 package com.ava.studio.feature.transcription
 
+import android.content.Context
 import com.ava.studio.audio.recording.RecorderEngine
 import com.ava.studio.domain.model.TranscriptSegment
 import dagger.hilt.android.qualifiers.ApplicationContext
-import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,29 +16,42 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.max
 
 /**
  * Real-time dictation: taps the recorder's PCM stream, resamples to 16 kHz
- * mono floats and streams into TinyASR while the user speaks, surfacing real
- * engine segments as partial text (Issue #7 B). No synthetic timestamps and
- * no fake progress: the text comes only from tinyasr_file_next().
+ * mono floats and streams into the offline engine while the user speaks,
+ * surfacing real engine sentences as partial text (Issue #7 §3).
+ *
+ * Honesty rules:
+ * - The text comes only from the engine's streaming output — no synthetic words.
+ * - The engine emits sentences at real boundaries (a pause ≥~0.24s, 3s of
+ *   silence, or a 20s cap); the UI explains this instead of pretending.
+ * - Audio overflow in the intake buffer drops the *oldest* audio and the loss
+ *   is counted and surfaced — never silently discarded.
+ * - On stop, the already-streamed sentences are preserved (next() is a pop
+ *   iterator) and only the flushed tail is appended — nothing is lost.
  */
 @Singleton
 class LiveTranscriber @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @ApplicationContext context: Context,
     private val modelManager: TinyAsrModelManager
 ) : RecorderEngine.PcmListener {
 
     data class LiveState(
         val active: Boolean = false,
         val listening: Boolean = false,
+        /** متن جزئی واقعی — فقط از خروجی موتور؛ پیام آمادهسازی اینجا نمیآید. */
         val partialText: String = "",
         val segmentCount: Int = 0,
+        /** پیام مرحلهٔ آمادهسازی (دانلود/بارگذاری) — جدا از متن، تا transcript آلوده نشود. */
+        val prepMessage: String? = null,
+        /** تعداد فریمهای صوتی که بهدلیل سرریز بافر از دست رفت (شفاف گزارش میشود). */
+        val droppedFrames: Long = 0L,
         val error: String? = null
     )
 
@@ -55,47 +68,70 @@ class LiveTranscriber @Inject constructor(
     private var fileHandle = 0L
     private var workerJob: Job? = null
 
-    private var queue = ArrayBlockingQueue<ShortArray>(256)
+    /** PCM intake buffer: drop-oldest, never drop newest speech silently. */
+    private val queue = ConcurrentLinkedQueue<ShortArray>()
+    private val queueFrames = AtomicLong(0L)
+    /** ≈ 50 s of 48 kHz mono audio — the live window kept while models load. */
+    private val maxQueueFrames = 2_400_000L
+
     private var sourceSampleRate = 48_000
     private var sourceChannels = 1
     private var framesReceived = 0L
-    private val startedAtMs = MutableStateFlow(0L)
+    private var startedAtMs = 0L
 
-    private val _state = MutableStateFlow(LiveState())
-    val state: StateFlow<LiveState> = _state.asStateFlow()
+    /** Real timestamped segments emitted during streaming (kept for the final transcript). */
+    private val sessionSegments = mutableListOf<TranscriptSegment>()
+
+    private val state = MutableStateFlow(LiveState())
+    val liveState: StateFlow<LiveState> = state.asStateFlow()
 
     /** Called by RecorderEngine's record loop after the UI activates live STT. */
     override fun onPcm(pcm: ShortArray, frames: Int, sampleRateHz: Int, channels: Int) {
-        if (!_state.value.active) return
+        if (!state.value.active) return
         sourceSampleRate = sampleRateHz
         sourceChannels = channels
-        framesReceived += frames
-        // Copy: the engine pushes happen on the worker, not the record thread.
         val copy = pcm.copyOfRange(0, frames * channels)
         queue.offer(copy)
+        queueFrames.addAndGet(frames.toLong())
+        // Drop the oldest audio when the backlog grows beyond the live window;
+        // the newest speech always wins and the loss is counted, never hidden.
+        var dropped = 0L
+        val channelsGuard = max(1, channels)
+        while (queueFrames.get() > maxQueueFrames) {
+            val oldest = queue.poll() ?: break
+            val oldestFrames = oldest.size / channelsGuard
+            queueFrames.addAndGet(-oldestFrames.toLong())
+            dropped += oldestFrames
+        }
+        if (dropped > 0L) {
+            state.value = state.value.copy(droppedFrames = state.value.droppedFrames + dropped)
+        }
     }
 
     /**
      * Activates live transcription for the current recording session.
-     * Returns false when the native library or models are unavailable.
+     * Returns false when the engine or models are unavailable (error is set).
      */
     suspend fun start(): Boolean {
-        if (_state.value.active) return true
+        if (state.value.active) resetSession() // stale session from an abrupt previous stop
         if (!TinyAsrNative.isAvailable) {
-            _state.value = LiveState(error = "کتابخانه بومی TinyASR در این ساخت موجود نیست.")
+            state.value = LiveState(error = "قابلیت تبدیل زنده در این ساخت در دسترس نیست.")
             return false
         }
         queue.clear()
+        queueFrames.set(0L)
+        sessionSegments.clear()
         framesReceived = 0
-        startedAtMs.value = System.currentTimeMillis()
-        _state.value = LiveState(active = true, listening = false)
+        startedAtMs = System.currentTimeMillis()
+        state.value = LiveState(active = true, listening = false)
         try {
             val models = modelManager.ensureModels { label, fraction ->
-                _state.value = _state.value.copy(
+                state.value = state.value.copy(
                     error = null,
-                    partialText = "دریافت $label ${(fraction * 100).toInt()}٪…"
+                    prepMessage = "دریافت $label ${(fraction * 100).toInt()}٪…"
                 )
             }
+            state.value = state.value.copy(prepMessage = "در حال آماده‌سازی…")
             withContext(Dispatchers.Default) {
                 modelHandle = engine.loadModels(
                     models.recognizer.absolutePath,
@@ -103,36 +139,44 @@ class LiveTranscriber @Inject constructor(
                     max(1, Runtime.getRuntime().availableProcessors() / 2)
                 )
             }
-            check(modelHandle != 0L) { "بارگذاری مدل فارسی ناموفق بود." }
+            check(modelHandle != 0L) { "بارگذاری بسته تشخیص گفتار ناموفق بود." }
             fileHandle = engine.createFile(modelHandle, "fa", 4)
-            check(fileHandle != 0L) { "ساخت نشست گفتار زنده ناموفق بود." }
-            _state.value = LiveState(active = true, listening = true)
+            check(fileHandle != 0L) { "ساخت نشست تبدیل زنده ناموفق بود." }
+            state.value = LiveState(active = true, listening = true)
             workerJob = scope.launch { workerLoop() }
             return true
         } catch (t: Throwable) {
             freeHandles()
-            _state.value = LiveState(error = "شروع تبدیل زنده ناموفق بود: ${t.message}")
+            state.value = LiveState(
+                error = "شروع تبدیل زنده ناموفق بود: ${t.message}. ضبط ادامه دارد و بعد از آماده‌شدن بسته می‌توانید دوباره فعال کنید."
+            )
             return false
         }
     }
 
-    /** Stops streaming and produces the final transcript from real segments. */
+    /**
+     * Stops streaming and produces the final transcript. The sentences already
+     * streamed (shown as partial text) are preserved; only the flushed tail is
+     * appended, because the engine's next() is a pop iterator.
+     */
     suspend fun stop(): FinalLiveResult? = withContext(Dispatchers.Default) {
-        if (!_state.value.active) return@withContext null
+        if (!state.value.active) return@withContext null
         workerJob?.cancelAndJoin()
         workerJob = null
         try {
             // Drain what is still queued before finishing the engine session.
             drainQueue()
             engine.finish(fileHandle)
-            val text = StringBuilder()
+            // Keep everything streamed so far; append only the flushed tail.
+            val text = StringBuilder(state.value.partialText)
             val segments = mutableListOf<TranscriptSegment>()
+            segments.addAll(sessionSegments)
             while (true) {
                 val json = engine.next(fileHandle) ?: break
                 segments.addAll(parseSegments(json, text))
             }
             val durationMs = framesReceived * 1000L / max(1, sourceSampleRate)
-            val inferenceMs = startedAtMs.value.takeIf { it > 0 }?.let { System.currentTimeMillis() - it } ?: 0L
+            val inferenceMs = startedAtMs.takeIf { it > 0 }?.let { System.currentTimeMillis() - it } ?: 0L
             FinalLiveResult(
                 text = text.toString().trim(),
                 segments = segments,
@@ -141,17 +185,28 @@ class LiveTranscriber @Inject constructor(
             )
         } finally {
             freeHandles()
-            _state.value = LiveState(active = false)
+            state.value = LiveState(active = false)
         }
     }
 
     /** Cancels the live session and discards the partial transcript. */
     fun cancel() {
+        resetSession()
+        state.value = LiveState(active = false)
+    }
+
+    /** Clears a visible error so the UI can retry cleanly. */
+    fun clearError() {
+        if (state.value.error != null) state.value = state.value.copy(error = null)
+    }
+
+    private fun resetSession() {
         workerJob?.cancel()
         workerJob = null
-        queue.clear()
         freeHandles()
-        _state.value = LiveState(active = false)
+        queue.clear()
+        queueFrames.set(0L)
+        sessionSegments.clear()
     }
 
     private fun freeHandles() {
@@ -162,10 +217,14 @@ class LiveTranscriber @Inject constructor(
     }
 
     private suspend fun workerLoop() {
-        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-            val chunk = queue.poll(200, TimeUnit.MILLISECONDS) ?: continue
-            processChunk(chunk)
-            drainEngineSegments()
+        while (currentCoroutineContext().isActive) {
+            val chunk = queue.poll()
+            if (chunk == null) {
+                kotlinx.coroutines.delay(50)
+            } else {
+                processChunk(chunk)
+                drainEngineSegments()
+            }
         }
     }
 
@@ -197,7 +256,7 @@ class LiveTranscriber @Inject constructor(
 
     private suspend fun drainQueue() {
         while (true) {
-            val chunk = queue.poll(50, TimeUnit.MILLISECONDS) ?: break
+            val chunk = queue.poll() ?: break
             processChunk(chunk)
         }
         drainEngineSegments()
@@ -207,11 +266,12 @@ class LiveTranscriber @Inject constructor(
         if (fileHandle == 0L) return // session already freed (cancel/stop race guard)
         while (true) {
             val json = engine.next(fileHandle) ?: break
-            val text = StringBuilder(_state.value.partialText)
+            val text = StringBuilder(state.value.partialText)
             val added = parseSegments(json, text)
-            _state.value = _state.value.copy(
+            sessionSegments.addAll(added)
+            state.value = state.value.copy(
                 partialText = text.toString().trim(),
-                segmentCount = _state.value.segmentCount + added.size
+                segmentCount = sessionSegments.size
             )
         }
     }

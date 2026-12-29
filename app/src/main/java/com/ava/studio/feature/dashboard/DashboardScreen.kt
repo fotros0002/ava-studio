@@ -43,17 +43,31 @@ import com.ava.studio.core.designsystem.avaColors
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel = hiltViewModel(),
+    prepViewModel: com.ava.studio.feature.transcription.ModelPrepViewModel = hiltViewModel(),
     onOpenPlayer: (String) -> Unit,
     onOpenEditor: (String) -> Unit,
     onOpenFileTranscription: () -> Unit,
     onOpenLiveSpeech: () -> Unit,
     onOpenTranscripts: () -> Unit,
-    onOpenLanguages: () -> Unit
+    onOpenLanguages: () -> Unit,
+    onTranscribeRequested: (String) -> Unit = {}
 ) {
     val colors = avaColors()
     val recordings by viewModel.recordings.collectAsStateWithLifecycle()
     val storage by viewModel.storage.collectAsStateWithLifecycle()
+    val liveEnabled by viewModel.liveEnabled.collectAsStateWithLifecycle()
+    val modelsReady by prepViewModel.isReady.collectAsStateWithLifecycle()
+    val pendingTranscribe by viewModel.pendingTranscribeRecordingId.collectAsStateWithLifecycle()
     val bookmarksCount = recordings.sumOf { it.bookmarks.size }
+
+    // CTA «تبدیل به متن» در دیالوگ پس از ضبط (از خانه هم).
+    androidx.compose.runtime.LaunchedEffect(pendingTranscribe) {
+        val rid = pendingTranscribe
+        if (rid != null) {
+            viewModel.consumePendingTranscribe()
+            onTranscribeRequested(rid)
+        }
+    }
 
     Column(
         Modifier
@@ -99,7 +113,7 @@ fun DashboardScreen(
             color = colors.cyan
         )
 
-        RecorderPanel(viewModel)
+        RecorderPanel(viewModel, liveBlocked = liveEnabled && !modelsReady)
 
         // Storage & archive stats
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

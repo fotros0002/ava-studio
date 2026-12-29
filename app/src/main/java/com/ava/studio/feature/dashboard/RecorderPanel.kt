@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
@@ -70,7 +71,9 @@ import com.ava.studio.domain.model.StoppedRecording
 fun RecorderPanel(
     viewModel: DashboardViewModel,
     modifier: Modifier = Modifier,
-    large: Boolean = false
+    large: Boolean = false,
+    /** وقتی کلید تبدیل زنده روشن است اما بستهها آماده نیستند، شروع ضبط پشت مرحلهٔ آمادهسازی است. */
+    liveBlocked: Boolean = false
 ) {
     val colors = avaColors()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -142,6 +145,7 @@ fun RecorderPanel(
             when {
                 recording -> viewModel.pauseRecording()
                 paused -> viewModel.resumeRecording()
+                liveBlocked -> Unit // پشت مرحلهٔ آمادهسازی — پیام زیر گوی است
                 else -> startWithPermission()
             }
         }
@@ -169,10 +173,11 @@ fun RecorderPanel(
             text = when {
                 recording -> "صدا در حال ضبط است"
                 paused -> "ضبط موقتاً متوقف شده است"
+                liveBlocked -> "برای ضبط با تبدیل زنده، ابتدا بستهٔ گفتار آماده شود (کارت زیر)"
                 else -> "برای شروع ضبط لمس کنید"
             },
             style = MaterialTheme.typography.bodySmall,
-            color = colors.muted,
+            color = if (liveBlocked && !active) colors.gold else colors.muted,
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center
         )
@@ -258,6 +263,7 @@ fun RecorderPanel(
                     when {
                         recording -> viewModel.pauseRecording()
                         paused -> viewModel.resumeRecording()
+                        liveBlocked -> Unit
                         else -> startWithPermission()
                     }
                 }) {
@@ -409,18 +415,33 @@ private fun SavePreviewDialog(viewModel: DashboardViewModel, stopped: StoppedRec
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    viewModel.stopPreview()
-                    viewModel.saveRecording(title)
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.green, contentColor = Color.White
-                )
-            ) {
-                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("ذخیره در آرشیو")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        viewModel.stopPreview()
+                        viewModel.saveAndTranscribe(title)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.cyan, contentColor = Color.White
+                    )
+                ) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("تبدیل به متن")
+                }
+                Button(
+                    onClick = {
+                        viewModel.stopPreview()
+                        viewModel.saveRecording(title)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.green, contentColor = Color.White
+                    )
+                ) {
+                    Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("ذخیره در آرشیو")
+                }
             }
         },
         dismissButton = {
