@@ -285,11 +285,27 @@ class PlaybackInstrumentedTest {
                 signals.ready.await(15, TimeUnit.SECONDS)
             )
             assertTrue("$format never started playing within 8s", signals.playing.await(8, TimeUnit.SECONDS))
-            Thread.sleep(1_200)
-            val position = onMain { controller.currentPosition }
+            // Poll until playback demonstrably advances instead of a fixed
+            // 1.2 s window: a loaded CI emulator can spend well over a second
+            // on codec init + first render before the position starts moving
+            // (CI run 52556364450 saw 70 ms after 1.2 s; the identical commit
+            // passed the same test in the PR run). The requirement is
+            // unchanged — playback must genuinely advance — the budget just
+            // fits the environment.
+            var advancedPosition = -1L
+            var waitedMs = 0L
+            while (waitedMs < 20_000) {
+                val p = onMain { controller.currentPosition }
+                if (p > 400) {
+                    advancedPosition = p
+                    break
+                }
+                Thread.sleep(250)
+                waitedMs += 250
+            }
             assertTrue(
-                "$format playback position did not advance: ${position}ms after 1.2s of play",
-                position > 400
+                "$format playback position did not advance within 20s of playing",
+                advancedPosition > 400
             )
             assertNull("$format produced a playback error", signals.lastError)
             release(controller)

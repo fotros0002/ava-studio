@@ -118,6 +118,23 @@ class LiveStreamingInstrumentedTest {
                             }
                         }
                     } finally {
+                        // Last-chance observation before cancelling: under
+                        // emulator load the 250 ms wait loop can land between
+                        // the detector's 20 ms polls, so the text may be seen
+                        // by the wait loop first and the detector cancelled
+                        // before its post-text poll (CI run 52556364450:
+                        // "first-text latency must have been actually
+                        // measured" while the partial text was clearly
+                        // present). The latency stays a real measurement from
+                        // the same firstPushAt base — never a synthetic value.
+                        if (firstSeenAt == 0L) {
+                            val partial = transcriber.liveState.value.partialText
+                            if (partial.isNotBlank()) {
+                                firstSeenAt = System.currentTimeMillis() - firstPushAt
+                                snapshot = partial.trim()
+                                Log.i(TAG, "first REAL partial text (last-chance read) after ${firstSeenAt}ms: \"$snapshot\"")
+                            }
+                        }
                         detector.cancel()
                         detector.join() // happens-before for firstSeenAt
                     }
