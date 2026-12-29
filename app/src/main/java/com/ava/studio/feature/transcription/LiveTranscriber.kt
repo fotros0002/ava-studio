@@ -222,25 +222,26 @@ class LiveTranscriber @Inject constructor(
     }
 
     private suspend fun workerLoop() {
-        // Poll the engine at most ~once per second of stream time. Rapid
-        // per-chunk polling triggers the engine's pure-silence discard during
-        // the VAD warm-up/onset window (its read position jumps over audio the
-        // VAD has not classified yet), which silently drops speech onsets —
-        // reproduced on host: per-chunk polling lost the first 2.8 s of a
-        // fixture, 1 s polling preserved the full sentence. Verified host-side.
+        // Poll the engine at most ~once per second, INDEPENDENTLY of chunk
+        // flow. Two real failure modes fixed here (both reproduced):
+        // 1) per-chunk polling during the VAD warm-up window triggers the
+        //    engine's pure-silence discard — its read position jumps over
+        //    audio the VAD has not classified yet and speech onsets are lost
+        //    (host evidence: first 2.8 s of a fixture dropped);
+        // 2) polling only when a chunk was processed stops the poll entirely
+        //    once the intake queue drains (audio pushed faster than real
+        //    time, or after the mic pauses), so a sentence boundary reached
+        //    mid-stream was never pulled out of the engine (CI evidence).
         var lastPollMs = startedAtMs
         while (currentCoroutineContext().isActive) {
             val chunk = queue.poll()
-            if (chunk == null) {
-                kotlinx.coroutines.delay(50)
-            } else {
-                processChunk(chunk)
-                val now = System.currentTimeMillis()
-                if (now - lastPollMs >= POLL_INTERVAL_MS) {
-                    lastPollMs = now
-                    drainEngineSegments()
-                }
+            if (chunk != null) processChunk(chunk)
+            val now = System.currentTimeMillis()
+            if (now - lastPollMs >= POLL_INTERVAL_MS) {
+                lastPollMs = now
+                drainEngineSegments()
             }
+            if (chunk == null) kotlinx.coroutines.delay(50)
         }
     }
 

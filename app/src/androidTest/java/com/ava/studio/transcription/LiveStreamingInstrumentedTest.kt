@@ -91,13 +91,27 @@ class LiveStreamingInstrumentedTest {
                     // Wait for the engine to emit the sentence during the live stream
                     // (real pause appended by streamThroughLiveTap; no finish() yet).
                     var waited = 0L
+                    var lastDiag = 0L
                     while (transcriber.liveState.value.partialText.isBlank() && waited < 60_000) {
                         delay(250)
                         waited += 250
+                        if (waited - lastDiag >= 5_000) {
+                            lastDiag = waited
+                            val s = transcriber.liveState.value
+                            Log.i(
+                                TAG,
+                                "wait ${waited}ms: active=${s.active} listening=${s.listening} " +
+                                    "segments=${s.segmentCount} partialLen=${s.partialText.length} dropped=${s.droppedFrames}"
+                            )
+                        }
                     }
-                    val partialNow = transcriber.liveState.value.partialText.trim()
+                    val finalState = transcriber.liveState.value
+                    val partialNow = finalState.partialText.trim()
                     assertTrue(
-                        "partial text must appear during live streaming, before stop (audio=${pcm.frames} frames, waited=${waited}ms)",
+                        "partial text must appear during live streaming, before stop " +
+                            "(audio=${pcm.frames} frames, waited=${waited}ms, " +
+                            "listening=${finalState.listening}, segments=${finalState.segmentCount}, " +
+                            "dropped=${finalState.droppedFrames}, error=${finalState.error})",
                         partialNow.isNotBlank()
                     )
                     Triple(partialNow, waited, pcm)
