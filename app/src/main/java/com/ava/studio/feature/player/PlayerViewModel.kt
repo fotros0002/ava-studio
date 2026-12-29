@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
@@ -96,7 +97,9 @@ class PlayerViewModel @Inject constructor(
             ).buildAsync()
             controllerFuture = future
             try {
-                val c = future.get()
+                // MediaController connection can take time while Android binds the
+                // playback service. Never block the main thread waiting for it.
+                val c = withContext(Dispatchers.IO) { future.get() }
                 controller = c
                 c.addListener(playerListener)
                 loadedIds = null
