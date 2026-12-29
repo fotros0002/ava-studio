@@ -8,6 +8,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -51,12 +52,18 @@ class PlaybackInstrumentedTest {
 
     private val looperThread = HandlerThread("ava-playback-test").apply { start() }
     private val handler = Handler(looperThread.looper)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-    /** Runs [block] on the controller's application looper and waits for its result. */
-    private fun <T> onLooper(block: () -> T): T {
+    /** Runs [block] on the app MAIN looper and waits for its result. */
+    private fun <T> onMain(block: () -> T): T = onLooperImpl(mainHandler, block)
+
+    /** Runs [block] on the auxiliary test looper and waits for its result. */
+    private fun <T> onLooper(block: () -> T): T = onLooperImpl(handler, block)
+
+    private fun <T> onLooperImpl(h: Handler, block: () -> T): T {
         val latch = CountDownLatch(1)
         var result: Result<T>? = null
-        handler.post {
+        h.post {
             result = runCatching(block)
             latch.countDown()
         }
@@ -87,18 +94,47 @@ class PlaybackInstrumentedTest {
         }
     }
 
-    private fun connect(): MediaController = onLooper {
-        MediaController.Builder(
-            context,
-            SessionToken(
-                context,
-                ComponentName(context, com.ava.studio.audio.playback.PlaybackService::class.java)
-            )
-        ).buildAsync().get(15, TimeUnit.SECONDS)
+    /**
+     * Connects a MediaController WITHOUT deadlocking.
+     *
+     * The previous implementation ran `buildAsync().get(15s)` on the
+     * auxiliary HandlerThread — Media3 then used THAT thread's looper as the
+     * controller's application looper and posted the connection result to it,
+     * but the thread was blocked inside `get()`: the future stayed PENDING and
+     * the test timed out (CI run 52548288377). Building on a looper-less
+     * thread makes Media3 deliver on the app MAIN looper, which stays free;
+     * every subsequent controller call goes through [onMain].
+     */
+    private fun connect(): MediaController {
+        val latch = CountDownLatch(1)
+        var built: MediaController? = null
+        var failure: Exception? = null
+        Thread {
+            try {
+                built = MediaController.Builder(
+                    context,
+                    SessionToken(
+                        context,
+                        ComponentName(context, com.ava.studio.audio.playback.PlaybackService::class.java)
+                    )
+                ).buildAsync().get(15, TimeUnit.SECONDS)
+            } catch (e: Exception) {
+                failure = e
+            }
+            latch.countDown()
+        }.apply {
+            name = "ava-mc-connect"
+            start()
+        }
+        if (!latch.await(20, TimeUnit.SECONDS)) {
+            throw AssertionError("MediaController connect timed out (future still pending)")
+        }
+        failure?.let { throw it }
+        return built!!
     }
 
     private fun release(controller: MediaController) {
-        runCatching { onLooper { controller.release() } }
+        runCatching { onMain { controller.release() } }
     }
 
     // ---------- real fixtures via the app's production encoders ----------
@@ -238,8 +274,8 @@ class PlaybackInstrumentedTest {
         fixtures.forEach { (format, file) ->
             val controller = connect()
             val signals = Signals()
-            onLooper { controller.addListener(signals) }
-            onLooper {
+            onMain { controller.addListener(signals) }
+            onMain {
                 controller.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
                 controller.prepare()
                 controller.play()
@@ -250,7 +286,7 @@ class PlaybackInstrumentedTest {
             )
             assertTrue("$format never started playing within 8s", signals.playing.await(8, TimeUnit.SECONDS))
             Thread.sleep(1_200)
-            val position = onLooper { controller.currentPosition }
+            val position = onMain { controller.currentPosition }
             assertTrue(
                 "$format playback position did not advance: ${position}ms after 1.2s of play",
                 position > 400
@@ -270,8 +306,8 @@ class PlaybackInstrumentedTest {
 
         val controller = connect()
         val failing = Signals()
-        onLooper { controller.addListener(failing) }
-        onLooper {
+        onMain { controller.addListener(failing) }
+        onMain {
             controller.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(missing))))
             controller.prepare()
         }
@@ -289,8 +325,8 @@ class PlaybackInstrumentedTest {
 
         // The player must recover and play a valid file afterwards (no crash, no dead service).
         val recovering = Signals()
-        onLooper { controller.addListener(recovering) }
-        onLooper {
+        onMain { controller.addListener(recovering) }
+        onMain {
             controller.setMediaItem(MediaItem.fromUri(Uri.fromFile(wav)))
             controller.prepare()
             controller.play()

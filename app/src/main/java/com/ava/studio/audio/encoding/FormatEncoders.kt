@@ -91,18 +91,27 @@ class AacStreamEncoder(
 
     fun encode(interleavedPcm: ShortArray, samplesPerChannel: Int) {
         if (ended) return
-        val frames = samplesPerChannel
-        val inputIndex = codec.dequeueInputBuffer(10_000L)
-        if (inputIndex >= 0) {
+        // Feed the codec in chunks bounded by its real input-buffer capacity.
+        // Larger callers (the editor, tests feeding a whole recording) used to
+        // overflow the buffer: ByteBufferAsShortBuffer.put threw
+        // BufferOverflowException for any input beyond KEY_MAX_INPUT_SIZE.
+        var offset = 0
+        while (offset < samplesPerChannel) {
+            val inputIndex = codec.dequeueInputBuffer(10_000L)
+            if (inputIndex < 0) return // codec busy; same drop-on-busy semantics as before
             val buffer = codec.getInputBuffer(inputIndex)!!
             buffer.clear()
+            val capacityShorts = buffer.capacity() / 2
+            val maxFrames = maxOf(1, capacityShorts / channels)
+            val frames = minOf(maxFrames, samplesPerChannel - offset)
             val shortBuf = buffer.asShortBuffer()
-            shortBuf.put(interleavedPcm, 0, frames * channels)
+            shortBuf.put(interleavedPcm, offset * channels, frames * channels)
             val ptsUs = framesFed * 1_000_000L / sampleRateHz
             framesFed += frames
             codec.queueInputBuffer(inputIndex, 0, frames * channels * 2, ptsUs, 0)
+            offset += frames
+            drain(false)
         }
-        drain(false)
     }
 
     fun flush() {

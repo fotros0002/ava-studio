@@ -38,7 +38,7 @@ class PersistenceRestartInstrumentedTest {
             .build()
 
     @Test
-    fun a_recordingTranscriptLinkAndAudioSurviveReopen() = runBlocking {
+    fun a_recordingTranscriptLinkAndAudioSurviveReopen(): Unit = runBlocking {
         context.deleteDatabase(dbName)
 
         // A real audio file on disk (the archive stores files separately from Room).
