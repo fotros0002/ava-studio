@@ -79,6 +79,11 @@ class LiveTranscriber @Inject constructor(
     private var framesReceived = 0L
     private var startedAtMs = 0L
 
+    private companion object {
+        /** فاصلهٔ poll موتور — هر یک ثانیه (توجیه در workerLoop). */
+        const val POLL_INTERVAL_MS = 1_000L
+    }
+
     /** Real timestamped segments emitted during streaming (kept for the final transcript). */
     private val sessionSegments = mutableListOf<TranscriptSegment>()
 
@@ -217,13 +222,24 @@ class LiveTranscriber @Inject constructor(
     }
 
     private suspend fun workerLoop() {
+        // Poll the engine at most ~once per second of stream time. Rapid
+        // per-chunk polling triggers the engine's pure-silence discard during
+        // the VAD warm-up/onset window (its read position jumps over audio the
+        // VAD has not classified yet), which silently drops speech onsets —
+        // reproduced on host: per-chunk polling lost the first 2.8 s of a
+        // fixture, 1 s polling preserved the full sentence. Verified host-side.
+        var lastPollMs = startedAtMs
         while (currentCoroutineContext().isActive) {
             val chunk = queue.poll()
             if (chunk == null) {
                 kotlinx.coroutines.delay(50)
             } else {
                 processChunk(chunk)
-                drainEngineSegments()
+                val now = System.currentTimeMillis()
+                if (now - lastPollMs >= POLL_INTERVAL_MS) {
+                    lastPollMs = now
+                    drainEngineSegments()
+                }
             }
         }
     }

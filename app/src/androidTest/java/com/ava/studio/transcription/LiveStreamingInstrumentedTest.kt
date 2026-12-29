@@ -216,9 +216,12 @@ class LiveStreamingInstrumentedTest {
                 if (chunks % 10 == 0L) delay(5) // gentle pacing like a real mic stream
             }
         }
-        // A real speaker pause: 2 s of true silence so the engine's end-of-turn
-        // boundary can fire during streaming (no finish() call here).
-        val pauseFrames = (pcm.sampleRate * 2)
+        // A real speaker pause: 5 s of true silence. The engine closes a piece
+        // during streaming at a confirmed end-of-turn pause (0.24 s in, needs
+        // ~1.5 s lookahead) or after 3 s of silence (its LONG fallback) — 5 s
+        // guarantees the fallback boundary + 1 s VAD lookahead are inside the
+        // streamed audio, exactly as a speaker pausing mid-recording behaves.
+        val pauseFrames = (pcm.sampleRate * 5)
         var remaining = pauseFrames
         while (remaining > 0) {
             val n = minOf(chunkFrames, remaining)
