@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Delete
@@ -165,11 +166,17 @@ fun RecordingsScreen(
                 DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                     RecordingSort.entries.forEach { sort ->
                         DropdownMenuItem(
-                            text = {
-                                Text(
-                                    sort.displayName + if (libraryState.sort == sort) " ✓" else "",
-                                    color = colors.text
-                                )
+                            text = { Text(sort.displayName, color = colors.text) },
+                            trailingIcon = {
+                                // Selected state via a real icon (icon system consistency — no text glyphs)
+                                if (libraryState.sort == sort) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = colors.blue,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             },
                             onClick = {
                                 viewModel.setSort(sort)
@@ -606,6 +613,20 @@ private fun GridRecordingCard(
                 color = colors.muted,
                 maxLines = 1
             )
+            // Same visible CTAs as the list card (consistency between display modes)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onOpen) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = "پخش", tint = colors.blue)
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onTranscribe) {
+                    Icon(
+                        if (hasTranscript) Icons.Rounded.Description else Icons.Rounded.GraphicEq,
+                        contentDescription = if (hasTranscript) "مشاهده متن" else "تبدیل به متن",
+                        tint = colors.cyan
+                    )
+                }
+            }
         }
     }
 }

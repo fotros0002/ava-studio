@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VolumeMute
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Forward5
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -113,6 +114,40 @@ fun PlayerScreen(
                 subtitle = "از آرشیو یک فایل انتخاب کنید"
             )
             return@Column
+        }
+
+        // Playback error banner (deleted/corrupt/unsupported file) — recoverable,
+        // no crash: the user can retry or dismiss (P0-A of Issue #7).
+        ui.error?.let { message ->
+            PanelCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Rounded.Warning,
+                        contentDescription = null,
+                        tint = colors.red,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.text,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = viewModel::retry,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.blue)
+                    ) {
+                        Text("تلاش دوباره")
+                    }
+                    androidx.compose.material3.OutlinedButton(onClick = viewModel::dismissError) {
+                        Text("بستن", color = colors.muted)
+                    }
+                }
+            }
         }
 
         // CTA پیدای تبدیل به متن (بخش 4 Issue: قابلیت فقط در منوی پنهان نباشد)

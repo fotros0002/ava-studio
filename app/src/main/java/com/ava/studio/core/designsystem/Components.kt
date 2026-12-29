@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -253,6 +257,155 @@ fun AvaSwitchRow(
         )
     }
 }
+
+/**
+ * Unified studio entry card (mockup home tiles): a single rounded icon tile
+ * with one consistent icon size/tint, title and honest subtitle. All four
+ * dashboard entries render through this component so size, spacing, baseline
+ * and color are identical (P1 of Issue #7).
+ */
+@Composable
+fun FeatureEntryCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = avaColors()
+    Card(
+        onClick = onClick,
+        modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = colors.panel),
+        border = BorderStroke(1.dp, colors.outline)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            androidx.compose.foundation.layout.Box(
+                Modifier
+                    .size(44.dp)
+                    .background(colors.blue.copy(alpha = 0.12f), MaterialTheme.shapes.small),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = colors.blue,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.text,
+                    maxLines = 1
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.muted,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Professional storage card (P1 of Issue #7): one clear title, a real usage
+ * bar computed from actual archive bytes, and unified indicators with a
+ * single unit formatter. Color only carries meaning: blue = used, green = free.
+ */
+@Composable
+fun StorageCard(
+    filesCount: Int,
+    usedBytes: Long,
+    freeBytes: Long,
+    modifier: Modifier = Modifier,
+    bookmarksCount: Int = 0
+) {
+    val colors = avaColors()
+    val total = (usedBytes + freeBytes).coerceAtLeast(1L)
+    val usedFraction = (usedBytes.toFloat() / total).coerceIn(0f, 1f)
+    PanelCard(modifier = modifier, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("ذخیره‌سازی", style = MaterialTheme.typography.titleMedium, color = colors.text)
+                Text(
+                    "آرشیو محلی و کاملاً خصوصی",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.muted
+                )
+            }
+            if (bookmarksCount > 0) {
+                Text(
+                    "$bookmarksCount نشانک",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.cyan
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { usedFraction },
+            modifier = Modifier.fillMaxWidth().height(8.dp),
+            color = colors.blue,
+            trackColor = colors.panel2,
+            strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StorageIndicator(
+                icon = Icons.Rounded.AudioFile,
+                label = "فایل",
+                value = "$filesCount",
+                tint = colors.text,
+                modifier = Modifier.weight(1f)
+            )
+            StorageIndicator(
+                icon = Icons.Rounded.Storage,
+                label = "مصرف‌شده",
+                value = com.ava.studio.core.common.TimeUtils.formatBytes(usedBytes),
+                tint = colors.blue,
+                modifier = Modifier.weight(1f)
+            )
+            StorageIndicator(
+                icon = Icons.Rounded.CheckCircle,
+                label = "فضای آزاد",
+                value = com.ava.studio.core.common.TimeUtils.formatBytes(freeBytes),
+                tint = colors.green,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun StorageIndicator(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Column {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = colorsMuted())
+            Text(value, style = MaterialTheme.typography.titleSmall, color = tint, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun colorsMuted(): Color = avaColors().muted
 
 @Composable
 fun CircleIconButton(

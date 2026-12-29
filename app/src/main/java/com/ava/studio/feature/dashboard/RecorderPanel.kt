@@ -16,11 +16,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -364,9 +368,57 @@ fun MetaChip(text: String) {
     }
 }
 
-/** Post-stop preview: play the real encoded file, name it, then save or discard. */
+/** Post-stop preview: play the real encoded file, name it, then save or discard.
+ *
+ *  P0-C of Issue #7: the previous layout put two full buttons in the
+ *  `confirmButton` slot and two more in the `dismissButton` slot — Material3
+ *  renders both slots on ONE horizontal row, so the actions collided and
+ *  overlapped on real devices. All actions now live in the content column as
+ *  full-width stacked buttons with a clear hierarchy:
+ *    1. پخش preview controls
+ *    2. «ذخیره در آرشیو» — primary
+ *    3. «تبدیل به متن» — secondary
+ *    4. «ضبط مجدد» / «حذف» — equal-weight destructive pair
+ *  The content scrolls so the dialog stays usable with large font scales and
+ *  on small screens; no button can overlap another at any width.
+ */
 @Composable
 private fun SavePreviewDialog(viewModel: DashboardViewModel, stopped: StoppedRecording) {
+    SavePreviewDialogShell(
+        stopped = stopped,
+        onPlay = { viewModel.playPreview(stopped.tempPath) },
+        onStopPlay = viewModel::stopPreview,
+        onSave = {
+            viewModel.stopPreview()
+            viewModel.saveRecording(it)
+        },
+        onTranscribe = {
+            viewModel.stopPreview()
+            viewModel.saveAndTranscribe(it)
+        },
+        onRedo = {
+            viewModel.stopPreview()
+            viewModel.discardRecording()
+            viewModel.startRecording()
+        },
+        onDelete = {
+            viewModel.stopPreview()
+            viewModel.discardRecording()
+        }
+    )
+}
+
+/** Stateless preview-save dialog; testable without a ViewModel (P0-C regression test). */
+@Composable
+internal fun SavePreviewDialogShell(
+    stopped: StoppedRecording,
+    onPlay: () -> Unit,
+    onStopPlay: () -> Unit,
+    onSave: (String) -> Unit,
+    onTranscribe: (String) -> Unit,
+    onRedo: () -> Unit,
+    onDelete: () -> Unit
+) {
     val colors = avaColors()
     var title by remember { mutableStateOf(stopped.suggestedTitle) }
 
@@ -377,7 +429,10 @@ private fun SavePreviewDialog(viewModel: DashboardViewModel, stopped: StoppedRec
         textContentColor = colors.muted,
         title = { Text("پیش‌نمایش و ذخیره") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
                 StaticWaveform(
                     peaks = stopped.peaks,
                     modifier = Modifier.fillMaxWidth().height(56.dp)
@@ -398,9 +453,10 @@ private fun SavePreviewDialog(viewModel: DashboardViewModel, stopped: StoppedRec
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                // Preview playback row
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { viewModel.playPreview(stopped.tempPath) },
+                        onClick = onPlay,
                         colors = ButtonDefaults.buttonColors(containerColor = colors.blue)
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null,
@@ -408,58 +464,52 @@ private fun SavePreviewDialog(viewModel: DashboardViewModel, stopped: StoppedRec
                         Spacer(Modifier.width(4.dp))
                         Text("پخش")
                     }
-                    OutlinedButton(onClick = { viewModel.stopPreview() }) {
+                    OutlinedButton(onClick = onStopPlay) {
                         Text("توقف پخش")
+                    }
+                }
+                // Primary action — full width, on its own line
+                Button(
+                    onClick = { onSave(title.trim().ifBlank { stopped.suggestedTitle }) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.green, contentColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("ذخیره در آرشیو")
+                }
+                // Secondary action — full width
+                OutlinedButton(
+                    onClick = { onTranscribe(title.trim().ifBlank { stopped.suggestedTitle }) },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.blue),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("تبدیل به متن")
+                }
+                // Destructive pair — equal weights can never overlap
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onRedo,
+                        modifier = Modifier.weight(1f).height(44.dp)
+                    ) {
+                        Text("ضبط مجدد", color = colors.text, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onDelete,
+                        modifier = Modifier.weight(1f).height(44.dp)
+                    ) {
+                        Icon(Icons.Rounded.Delete, contentDescription = null,
+                            tint = colors.red, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("حذف", color = colors.red, maxLines = 1)
                     }
                 }
             }
         },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        viewModel.stopPreview()
-                        viewModel.saveAndTranscribe(title)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.cyan, contentColor = Color.White
-                    )
-                ) {
-                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("تبدیل به متن")
-                }
-                Button(
-                    onClick = {
-                        viewModel.stopPreview()
-                        viewModel.saveRecording(title)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.green, contentColor = Color.White
-                    )
-                ) {
-                    Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("ذخیره در آرشیو")
-                }
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    viewModel.stopPreview()
-                    viewModel.discardRecording()
-                    viewModel.startRecording()
-                }) {
-                    Text("ضبط مجدد")
-                }
-                TextButton(onClick = {
-                    viewModel.stopPreview()
-                    viewModel.discardRecording()
-                }) {
-                    Text("حذف", color = colors.red)
-                }
-            }
-        }
+        confirmButton = { }
     )
 }

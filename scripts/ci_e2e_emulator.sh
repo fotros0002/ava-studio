@@ -89,4 +89,22 @@ for name in transcription_report real_voice_report live_stream_report; do
   fi
 done
 
+# Pull real on-device UI screenshots + their report (same layered approach).
+for name in ui_evidence_report ui_home ui_files ui_record ui_more; do
+  case "$name" in
+    ui_evidence_report) DEV_PATH="files/e2e_out/ui_evidence_report.json"; OUT="e2e-out/ui_evidence_report.json";;
+    *)                  DEV_PATH="files/e2e_out/$name.png";               OUT="e2e-out/$name.png";;
+  esac
+  adb exec-out cat "/data/data/com.ava.studio/$DEV_PATH" > "$OUT" 2>/dev/null || true
+  if [ ! -s "$OUT" ]; then
+    adb shell run-as com.ava.studio cat "$DEV_PATH" > "$OUT" 2>/dev/null || true
+  fi
+  if [ ! -s "$OUT" ]; then
+    adb pull "/sdcard/Android/data/com.ava.studio/$DEV_PATH" "$OUT" 2>/dev/null || true
+  fi
+  if [ ! -s "$OUT" ]; then
+    rm -f "$OUT"
+  fi
+done
+
 exit $code

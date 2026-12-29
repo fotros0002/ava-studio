@@ -1,5 +1,36 @@
 # CHANGELOG
 
+## 1.3.0-alpha.1 — 2026-12-29
+
+UX-corrective milestone (P0-A playback / P0-C preview dialog / P1 visual unification).
+
+### Fixed
+- **Playback (P0-A)**: the playlist was loaded only from the recordings flow, which
+  almost always emits before the MediaController finishes connecting — on a stable
+  archive Play could do nothing. The controller now re-syncs the playlist right after
+  connection; connection has a 10 s timeout and rethrows cancellation.
+- **Playback errors surface**: Media3 playback errors (deleted/corrupt/unsupported
+  file) are mapped to clear Persian messages (`PlaybackErrorMapper`) and shown as a
+  recoverable banner with retry — never a silent stop or crash.
+- **Preview/Save dialog (P0-C)**: the old layout put two buttons in the confirm slot
+  and two in the dismiss slot, which Material3 renders on one row — the buttons
+  collided on real devices. Actions are now a full-width stacked hierarchy
+  (save → transcribe → redo/delete pair), scrollable at large font scales.
+
+### Changed
+- **Visual unification (P1)**: new `FeatureEntryCard` (uniform icon tile, title,
+  subtitle) and `StorageCard` (title, real usage bar, unified indicators) replace the
+  irregular stat tiles; Files grid cards gained the same play/transcribe CTAs as list
+  cards; sort selection uses a real Check icon instead of a text glyph.
+
+### Tests
+- New Compose UI regression test `SavePreviewDialogUiTest` (4 tests): all actions
+  visible and non-overlapping at font scale 1.0 and 1.5, every action fires its real
+  callback, blank title falls back to the suggested name.
+- New `UiEvidenceInstrumentedTest`: real on-device screenshots of Home/Files/Record/
+  More captured from the running APK and published as CI artifacts
+  (`ui_*.png` + `ui_evidence_report.json`).
+
 ## 1.0.0 — 2026-12-12
 
 First complete Native Android release of AVA Studio.

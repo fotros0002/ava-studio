@@ -42,6 +42,7 @@ data class PlayerUiState(
     val repeatOne: Boolean = false,
     val muted: Boolean = false,
     val volume: Float = 1f,
+    val error: String? = null,
     val current: Recording? = null,
     val items: List<Recording> = emptyList()
 ) {
@@ -87,6 +88,15 @@ class PlayerViewModel @Inject constructor(
         override fun onPlaybackStateChanged(playbackState: Int) = refreshUi()
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshUi()
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = refreshUi()
+
+        // A deleted/corrupt/unsupported file must surface a clear message,
+        // never a silent stop or a crash (P0-A of Issue #7).
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            _ui.value = _ui.value.copy(
+                error = com.ava.studio.core.common.PlaybackErrorMapper.messageFor(error),
+                isPlaying = false
+            )
+        }
     }
 
     init {
@@ -98,43 +108,32 @@ class PlayerViewModel @Inject constructor(
             controllerFuture = future
             try {
                 // MediaController connection can take time while Android binds the
-                // playback service. Never block the main thread waiting for it.
-                val c = withContext(Dispatchers.IO) { future.get() }
+                // playback service. Never block the main thread waiting for it, and
+                // never wait forever — a hung bind must not leak the controller.
+                val c = withContext(Dispatchers.IO) {
+                    future.get(10, java.util.concurrent.TimeUnit.SECONDS)
+                }
                 controller = c
                 c.addListener(playerListener)
                 loadedIds = null
                 refreshUi()
+                // The recordings flow usually emitted BEFORE the controller was
+                // connected; re-sync the playlist now, otherwise a stable archive
+                // would never load its media items and Play would do nothing.
+                syncPlaylist(recordings.value)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
-                _ui.value = _ui.value.copy(ready = false)
+                _ui.value = _ui.value.copy(
+                    ready = false,
+                    error = "اتصال به سرویس پخش ممکن نشد. دوباره تلاش کنید."
+                )
             }
         }
 
-        // Playlist synchronization
+        // Playlist synchronization on every archive change
         viewModelScope.launch(Dispatchers.Main) {
-            recordings.collect { list ->
-                val c = controller ?: return@collect
-                val ids = list.map { it.id }
-                if (ids != loadedIds && list.isNotEmpty()) {
-                    loadedIds = ids
-                    val startIndex = list.indexOfFirst { it.id == targetId }
-                        .takeIf { it >= 0 } ?: 0
-                    val mediaItems = list.map { rec ->
-                        MediaItem.Builder()
-                            .setUri(android.net.Uri.fromFile(File(rec.filePath)))
-                            .setMediaId(rec.id)
-                            .setMediaMetadata(
-                                MediaMetadata.Builder()
-                                    .setTitle(rec.title)
-                                    .setArtist("AVA Studio")
-                                    .build()
-                            )
-                            .build()
-                    }
-                    c.setMediaItems(mediaItems, startIndex, 0)
-                    c.prepare()
-                    refreshUi()
-                }
-            }
+            recordings.collect { list -> syncPlaylist(list) }
         }
 
         // Position ticker
@@ -144,6 +143,49 @@ class PlayerViewModel @Inject constructor(
                 delay(300)
             }
         }
+    }
+
+    /** Builds the playlist from the archive exactly once per distinct id set. */
+    private fun syncPlaylist(list: List<Recording>) {
+        val c = controller ?: return
+        val ids = list.map { it.id }
+        if (ids != loadedIds && list.isNotEmpty()) {
+            loadedIds = ids
+            val startIndex = list.indexOfFirst { it.id == targetId }
+                .takeIf { it >= 0 } ?: 0
+            val mediaItems = list.map { rec ->
+                MediaItem.Builder()
+                    .setUri(android.net.Uri.fromFile(File(rec.filePath)))
+                    .setMediaId(rec.id)
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(rec.title)
+                            .setArtist("AVA Studio")
+                            .build()
+                    )
+                    .build()
+            }
+            c.setMediaItems(mediaItems, startIndex, 0)
+            c.prepare()
+            refreshUi()
+        }
+    }
+
+    /** Clears the last playback error and re-prepares the current item. */
+    fun retry() {
+        val c = player() ?: return
+        _ui.value = _ui.value.copy(error = null)
+        if (c.mediaItemCount > 0) {
+            c.prepare()
+            c.play()
+        } else {
+            loadedIds = null
+            syncPlaylist(recordings.value)
+        }
+    }
+
+    fun dismissError() {
+        _ui.value = _ui.value.copy(error = null)
     }
 
     private fun refreshUi() {

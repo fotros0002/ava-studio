@@ -134,7 +134,7 @@ jobs:
       - name: Publish E2E transcription report to job summary
         if: always()
         run: |
-          for name in transcription_report real_voice_report live_stream_report; do
+          for name in transcription_report real_voice_report live_stream_report ui_evidence_report; do
             echo "## $name (on-device E2E)" >> "$GITHUB_STEP_SUMMARY"
             if [ -s e2e-out/$name.json ] && ! grep -q "(no " e2e-out/$name.json; then
               {
