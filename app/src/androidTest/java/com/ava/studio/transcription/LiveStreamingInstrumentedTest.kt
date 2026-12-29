@@ -9,6 +9,8 @@ import com.ava.studio.feature.transcription.LiveTranscriber
 import com.ava.studio.feature.transcription.TinyAsrModelManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -75,51 +77,62 @@ class LiveStreamingInstrumentedTest {
             try {
                 val pcm = decodeToPcm(case.asset)
                 val firstPartialAt = run {
-                    var snapshot = ""
                     var firstSeenAt = 0L
+                    var snapshot = ""
                     val firstPushAt = System.currentTimeMillis()
-                    streamThroughLiveTap(transcriber, pcm, onChunk = { done, _ ->
-                        if (firstSeenAt == 0L) {
+
+                    // Continuous detector running from BEFORE the first PCM byte
+                    // until the first non-blank engine partial. (A detector driven
+                    // only by the chunk callback has gaps: the text can land in the
+                    // window between the last callback and the wait loop below —
+                    // that exact race once reported a false unmeasured latency.)
+                    val detector = launch(Dispatchers.IO) {
+                        while (firstSeenAt == 0L && isActive) {
                             val partial = transcriber.liveState.value.partialText
                             if (partial.isNotBlank()) {
                                 firstSeenAt = System.currentTimeMillis() - firstPushAt
                                 snapshot = partial.trim()
-                                Log.i(TAG, "first REAL partial text after ${firstSeenAt}ms of streaming: \"$snapshot\"")
+                                Log.i(TAG, "first REAL partial text after ${firstSeenAt}ms: \"$snapshot\"")
+                                break
+                            }
+                            delay(20)
+                        }
+                    }
+                    try {
+                        streamThroughLiveTap(transcriber, pcm)
+                        // The engine still needs its boundary lookahead + poll cycle
+                        // after the stream ends — give it up to 60 s, no finish().
+                        var waited = 0L
+                        var lastDiag = 0L
+                        while (transcriber.liveState.value.partialText.isBlank() && waited < 60_000) {
+                            delay(250)
+                            waited += 250
+                            if (waited - lastDiag >= 5_000) {
+                                lastDiag = waited
+                                val s = transcriber.liveState.value
+                                Log.i(
+                                    TAG,
+                                    "wait ${waited}ms: active=${s.active} listening=${s.listening} " +
+                                        "segments=${s.segmentCount} partialLen=${s.partialText.length} dropped=${s.droppedFrames}"
+                                )
                             }
                         }
-                    })
-                    // Wait for the engine to emit the sentence during the live stream
-                    // (real pause appended by streamThroughLiveTap; no finish() yet).
-                    var waited = 0L
-                    var lastDiag = 0L
-                    while (transcriber.liveState.value.partialText.isBlank() && waited < 60_000) {
-                        delay(250)
-                        waited += 250
-                        if (firstSeenAt == 0L && transcriber.liveState.value.partialText.isNotBlank()) {
-                            firstSeenAt = System.currentTimeMillis() - firstPushAt
-                        }
-                        if (waited - lastDiag >= 5_000) {
-                            lastDiag = waited
-                            val s = transcriber.liveState.value
-                            Log.i(
-                                TAG,
-                                "wait ${waited}ms: active=${s.active} listening=${s.listening} " +
-                                    "segments=${s.segmentCount} partialLen=${s.partialText.length} dropped=${s.droppedFrames}"
-                            )
-                        }
+                    } finally {
+                        detector.cancel()
+                        detector.join() // happens-before for firstSeenAt
                     }
                     val finalState = transcriber.liveState.value
                     val partialNow = finalState.partialText.trim()
                     assertTrue(
                         "partial text must appear during live streaming, before stop " +
-                            "(audio=${pcm.frames} frames, waited=${waited}ms, " +
+                            "(audio=${pcm.frames} frames, latencyMs=$firstSeenAt, " +
                             "listening=${finalState.listening}, segments=${finalState.segmentCount}, " +
                             "dropped=${finalState.droppedFrames}, error=${finalState.error})",
                         partialNow.isNotBlank()
                     )
                     // The REAL measured first-text latency (from the first pushed PCM
-                    // byte until the first non-blank engine partial), not the trailing
-                    // wait-loop time — zero-latency reports are fake evidence.
+                    // byte until the first non-blank engine partial) — the detector
+                    // guarantees this is set whenever the partial text is present.
                     assertTrue(
                         "first-text latency must have been actually measured",
                         firstSeenAt > 0L
@@ -210,8 +223,7 @@ class LiveStreamingInstrumentedTest {
      */
     private suspend fun streamThroughLiveTap(
         transcriber: LiveTranscriber,
-        pcm: DecodedPcm,
-        onChunk: (Long, Int) -> Unit
+        pcm: DecodedPcm
     ) = withContext(Dispatchers.IO) {
         val frameBytes = pcm.channels * 2
         val chunkFrames = 2048
@@ -236,7 +248,6 @@ class LiveStreamingInstrumentedTest {
                 }
                 transcriber.onPcm(shorts, frames, pcm.sampleRate, pcm.channels)
                 chunks++
-                onChunk(chunks, frames)
                 if (chunks % 10 == 0L) delay(5) // gentle pacing like a real mic stream
             }
         }
