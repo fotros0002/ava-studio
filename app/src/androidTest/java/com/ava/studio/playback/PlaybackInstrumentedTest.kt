@@ -156,7 +156,23 @@ class PlaybackInstrumentedTest {
                 is StreamingMp3Encoder -> it.encode(pcm, pcm.size)
                 is WavStreamWriter -> it.encode(pcm, pcm.size)
                 is AacStreamEncoder -> {
-                    it.encode(pcm, pcm.size)
+                    // Feed exactly like the production recorder does
+                    // (RecorderEngine.recordLoop: 2048-frame chunks) — the
+                    // app's real AAC contract. A single 96 k-frame call is a
+                    // pattern no production path uses, and on the API-30
+                    // emulator its C2 AAC encoder emitted a nondeterministic
+                    // stub for it (identical 3232-byte files in runs
+                    // 52548288377 and 52594270284) regardless of internal
+                    // backpressure handling.
+                    val chunk = 2048
+                    var offset = 0
+                    while (offset < pcm.size) {
+                        val n = minOf(chunk, pcm.size - offset)
+                        val block = ShortArray(n)
+                        System.arraycopy(pcm, offset, block, 0, n)
+                        it.encode(block, n)
+                        offset += n
+                    }
                     it.flush()
                 }
                 else -> error("unexpected encoder $it")
