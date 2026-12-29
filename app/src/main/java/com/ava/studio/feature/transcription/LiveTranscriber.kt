@@ -76,7 +76,8 @@ class LiveTranscriber @Inject constructor(
 
     private var sourceSampleRate = 48_000
     private var sourceChannels = 1
-    private var framesReceived = 0L
+    /** Total real mono frames received through the tap (atomic: recorder thread + stop). */
+    private val framesReceived = AtomicLong(0L)
     private var startedAtMs = 0L
 
     private companion object {
@@ -95,6 +96,7 @@ class LiveTranscriber @Inject constructor(
         if (!state.value.active) return
         sourceSampleRate = sampleRateHz
         sourceChannels = channels
+        framesReceived.addAndGet(frames.toLong())
         val copy = pcm.copyOfRange(0, frames * channels)
         queue.offer(copy)
         queueFrames.addAndGet(frames.toLong())
@@ -126,7 +128,7 @@ class LiveTranscriber @Inject constructor(
         queue.clear()
         queueFrames.set(0L)
         sessionSegments.clear()
-        framesReceived = 0
+        framesReceived.set(0L)
         startedAtMs = System.currentTimeMillis()
         state.value = LiveState(active = true, listening = false)
         try {
@@ -180,7 +182,7 @@ class LiveTranscriber @Inject constructor(
                 val json = engine.next(fileHandle) ?: break
                 segments.addAll(parseSegments(json, text))
             }
-            val durationMs = framesReceived * 1000L / max(1, sourceSampleRate)
+            val durationMs = framesReceived.get() * 1000L / max(1, sourceSampleRate)
             val inferenceMs = startedAtMs.takeIf { it > 0 }?.let { System.currentTimeMillis() - it } ?: 0L
             FinalLiveResult(
                 text = text.toString().trim(),

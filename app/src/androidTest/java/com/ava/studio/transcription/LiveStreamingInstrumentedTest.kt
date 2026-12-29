@@ -95,6 +95,9 @@ class LiveStreamingInstrumentedTest {
                     while (transcriber.liveState.value.partialText.isBlank() && waited < 60_000) {
                         delay(250)
                         waited += 250
+                        if (firstSeenAt == 0L && transcriber.liveState.value.partialText.isNotBlank()) {
+                            firstSeenAt = System.currentTimeMillis() - firstPushAt
+                        }
                         if (waited - lastDiag >= 5_000) {
                             lastDiag = waited
                             val s = transcriber.liveState.value
@@ -114,11 +117,18 @@ class LiveStreamingInstrumentedTest {
                             "dropped=${finalState.droppedFrames}, error=${finalState.error})",
                         partialNow.isNotBlank()
                     )
-                    Triple(partialNow, waited, pcm)
+                    // The REAL measured first-text latency (from the first pushed PCM
+                    // byte until the first non-blank engine partial), not the trailing
+                    // wait-loop time — zero-latency reports are fake evidence.
+                    assertTrue(
+                        "first-text latency must have been actually measured",
+                        firstSeenAt > 0L
+                    )
+                    Triple(partialNow, firstSeenAt, pcm)
                 }
 
                 val partialText = firstPartialAt.first
-                val waitedMs = firstPartialAt.second
+                val latencyMs = firstPartialAt.second
                 assertTrue(
                     "real speech keywords must be recognized live",
                     case.keywords.any { partialText.contains(it) }
@@ -144,7 +154,7 @@ class LiveStreamingInstrumentedTest {
                         .put("reference", case.reference)
                         .put("partialDuringStream", partialText)
                         .put("finalText", finalText)
-                        .put("firstPartialLatencyMs", waitedMs)
+                        .put("firstPartialLatencyMs", latencyMs)
                         .put("segmentCount", final.segments.size)
                         .put("durationMs", final.durationMs)
                         .put("inferenceMs", final.inferenceMs)
