@@ -95,21 +95,27 @@ class AacStreamEncoder(
         // Larger callers (the editor, tests feeding a whole recording) used to
         // overflow the buffer: ByteBufferAsShortBuffer.put threw
         // BufferOverflowException for any input beyond KEY_MAX_INPUT_SIZE.
+        //
+        // The codec only returns an input buffer after its output has been
+        // consumed, so a fed-but-undrained large chunk keeps every input
+        // buffer busy for a while. Under emulator load that window is not
+        // bounded by any fixed retry count (CI evidence: 682 ms = exactly one
+        // 32768-frame chunk got encoded and the rest was dropped after ~1 s
+        // of retries). So: block on drain with a real timeout between
+        // attempts and give up only after a generous wall-clock budget.
+        // Production callers feed 2048-frame chunks (~43 ms of audio) and
+        // never wait: the first dequeue always succeeds.
         var offset = 0
+        val startedMs = System.nanoTime() / 1_000_000L
         while (offset < samplesPerChannel) {
-            // The codec only returns an input buffer once its output has been
-            // consumed, so drain and retry instead of dropping audio. The
-            // first version of this fix returned on the first failed dequeue,
-            // which silently truncated the stream whenever one 10 ms window
-            // was missed (emulator-load dependent, CI run 52552710015).
             var inputIndex = codec.dequeueInputBuffer(10_000L)
-            var retries = 0
-            while (inputIndex < 0 && retries < 100) {
-                drain(false)
+            while (inputIndex < 0) {
+                drain(false, 10_000L) // blocking: frees consumed output buffers
+                if (System.nanoTime() / 1_000_000L - startedMs > ENCODE_STALL_BUDGET_MS) {
+                    return // codec dead/hung for ~30 s: bounded give-up
+                }
                 inputIndex = codec.dequeueInputBuffer(10_000L)
-                retries++
             }
-            if (inputIndex < 0) return // codec unavailable after ~2 s: bounded give-up
             val buffer = codec.getInputBuffer(inputIndex)!!
             buffer.clear()
             val capacityShorts = buffer.capacity() / 2
@@ -139,9 +145,9 @@ class AacStreamEncoder(
         drain(true)
     }
 
-    private fun drain(final: Boolean) {
+    private fun drain(final: Boolean, timeoutMs: Long = if (final) 10_000L else 0L) {
         while (true) {
-            val index = codec.dequeueOutputBuffer(info, if (final) 10_000L else 0L)
+            val index = codec.dequeueOutputBuffer(info, timeoutMs)
             when {
                 index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                     if (!final) return else break
@@ -174,6 +180,11 @@ class AacStreamEncoder(
         runCatching { codec.release() }
         runCatching { if (muxerStarted) muxer.stop() }
         runCatching { muxer.release() }
+    }
+
+    private companion object {
+        /** Wall-clock budget for one encode() call when the codec stalls. */
+        const val ENCODE_STALL_BUDGET_MS = 30_000L
     }
 }
 
