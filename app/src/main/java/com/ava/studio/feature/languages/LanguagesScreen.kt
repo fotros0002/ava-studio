@@ -12,10 +12,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,17 +28,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ava.studio.core.common.TimeUtils
 import com.ava.studio.core.designsystem.ConfirmDialog
 import com.ava.studio.core.designsystem.InfoRow
 import com.ava.studio.core.designsystem.PanelCard
 import com.ava.studio.core.designsystem.avaColors
-import com.ava.studio.core.common.TimeUtils
+import com.ava.studio.feature.transcription.ArtifactPhase
+import com.ava.studio.feature.transcription.ModelPrepCard
+import com.ava.studio.feature.transcription.PrepPhase
 import com.ava.studio.feature.transcription.TinyAsrModelManager
 
 /**
- * زبان‌ها و موتورهای گفتار (mockup screen «زبان‌ها و موتورهای گفتار»).
- * Only Persian has a real offline engine; the row states (آماده استفاده /
- * دانلود / خراب) come from the real on-disk model manager, never faked.
+ * زبانها و بستههای گفتار — وضعیت واقعی مدلها؛ نامهای نمایشی غیرتخصصی
+ * (Issue #7 §2): نام موتور/کتابخانه فقط در «دربارهٔ برنامه» میماند.
  */
 @Composable
 fun LanguagesScreen(
@@ -48,6 +48,7 @@ fun LanguagesScreen(
     onBack: () -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val prep by viewModel.prep.collectAsStateWithLifecycle()
     val colors = avaColors()
     var confirmDelete by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
@@ -59,15 +60,15 @@ fun LanguagesScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "بازگشت", tint = colors.text)
             }
-            Text("زبان‌ها و موتورهای گفتار", style = MaterialTheme.typography.headlineSmall, color = colors.text)
+            Text("زبان‌ها و بسته‌های گفتار", style = MaterialTheme.typography.headlineSmall, color = colors.text)
         }
         Text(
-            "موتورهای موردنیاز را دانلود کنید؛ پس از دانلود، تبدیل آفلاین در دسترس است.",
+            "بستهٔ گفتار فارسی را دریافت کنید؛ پس از نصب، همهٔ تبدیل‌ها آفلاین و روی همین دستگاه انجام می‌شود.",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.muted
         )
 
-        // Persian — the real engine
+        // Persian — the real engine row
         PanelCard {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -75,9 +76,10 @@ fun LanguagesScreen(
             ) {
                 Icon(Icons.Rounded.Language, contentDescription = null, tint = colors.blue)
                 Column(Modifier.weight(1f)) {
-                    Text("فارسی — TinyASR", color = colors.text, style = MaterialTheme.typography.titleMedium)
+                    Text("فارسی — تبدیل گفتار به متن", color = colors.text, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "حجم: ${TimeUtils.formatBytes(state.recognizerBytes.takeIf { it > 0 } ?: RECOGNIZER_PINNED_BYTES)} • پشتیبانی: تبدیل فایل و گفتار زنده، آفلاین",
+                        "حجم نصب‌شده: ${TimeUtils.formatBytes(state.recognizerBytes.takeIf { it > 0 } ?: RECOGNIZER_PINNED_BYTES)} • " +
+                            "پشتیبانی: تبدیل فایل و گفتار زنده، آفلاین",
                         color = colors.muted,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -89,39 +91,25 @@ fun LanguagesScreen(
                     }
                     TinyAsrModelManager.ModelState.CORRUPT -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = colors.gold)
-                        Text(" خراب — حذف و دانلود مجدد", color = colors.gold, style = MaterialTheme.typography.labelMedium)
+                        Text(" ناقص — حذف و دریافت مجدد", color = colors.gold, style = MaterialTheme.typography.labelMedium)
                     }
                     TinyAsrModelManager.ModelState.DOWNLOADING -> CircularProgressIndicator(Modifier.padding(4.dp))
-                    else -> OutlinedButton(onClick = viewModel::downloadModels, enabled = !state.downloading) {
-                        Icon(Icons.Rounded.Download, contentDescription = null)
-                        Text("دانلود")
-                    }
-                }
-            }
-            if (state.downloading) {
-                Text(
-                    "دریافت ${state.downloadLabel}: ${(state.downloadProgress * 100).toInt()}٪",
-                    color = colors.muted,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-                androidx.compose.material3.LinearProgressIndicator(
-                    progress = { state.downloadProgress.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-                )
-                OutlinedButton(onClick = viewModel::cancelDownload, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("لغو دانلود")
+                    else -> Text("دریافت نشده", color = colors.muted, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
 
-        // Silero VAD row (real dependency of the Persian pipeline)
+        // Companion capability row (silence/moments detection) — real dependency
         PanelCard {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Rounded.Language, contentDescription = null, tint = colors.cyan)
                 Column(Modifier.weight(1f)) {
-                    Text("مدل تشخیص سکوت — Silero VAD", color = colors.text, style = MaterialTheme.typography.titleMedium)
-                    Text("حجم: ${TimeUtils.formatBytes(state.vadBytes.takeIf { it > 0 } ?: VAD_PINNED_BYTES)} • همگام با مدل فارسی", color = colors.muted, style = MaterialTheme.typography.labelSmall)
+                    Text("قابلیت تشخیص لحظه‌های گفتار", color = colors.text, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "حجم نصب‌شده: ${TimeUtils.formatBytes(state.vadBytes.takeIf { it > 0 } ?: VAD_PINNED_BYTES)} • همراه بستهٔ فارسی",
+                        color = colors.muted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
                 when (state.modelState) {
                     TinyAsrModelManager.ModelState.READY ->
@@ -130,25 +118,39 @@ fun LanguagesScreen(
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = colors.gold)
                     TinyAsrModelManager.ModelState.DOWNLOADING ->
                         CircularProgressIndicator(Modifier.padding(4.dp))
-                    else -> Text("در انتظار دانلود", color = colors.muted, style = MaterialTheme.typography.labelSmall)
+                    else ->
+                        Text("دریافت نشده", color = colors.muted, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
 
-        InfoRow(label = "نسخه موتور", value = "TinyASR @ ۳۹۰۲۱c۵ (پین‌شده)")
+        // Live preparation card: real size/percent/speed/ETA + real pause/resume/cancel/retry
+        ModelPrepCard(
+            prep = prep,
+            start = viewModel::startPreparation,
+            pause = viewModel::pausePreparation,
+            resume = viewModel::resumePreparation,
+            cancel = viewModel::cancelPreparation,
+            retry = viewModel::retryPreparation,
+            title = "دریافت و آماده‌سازی بسته‌ها",
+            headline = "ترتیب دریافت: ابتدا بستهٔ گفتار فارسی، سپس قابلیت تشخیص لحظه‌های گفتار. " +
+                "پس از دریافت، صحت هر بسته بررسی و سپس نصب می‌شود."
+        )
+
+        InfoRow(label = "نسخهٔ بسته", value = "پین‌شده (نسخهٔ ثابت منتشرشده)")
 
         if (state.modelState == TinyAsrModelManager.ModelState.READY ||
             state.modelState == TinyAsrModelManager.ModelState.CORRUPT
         ) {
             OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.Delete, contentDescription = null)
-                Text("حذف مدل‌ها و آزادسازی فضا")
+                Text("حذف بسته‌ها و آزادسازی فضا")
             }
         }
 
-        if (state.downloading && state.modelState == TinyAsrModelManager.ModelState.CORRUPT) {
-            Button(onClick = viewModel::downloadModels, modifier = Modifier.fillMaxWidth()) {
-                Text("دانلود مجدد پس از حذف")
+        if (state.modelState == TinyAsrModelManager.ModelState.CORRUPT && prep.phase != PrepPhase.RUNNING) {
+            OutlinedButton(onClick = viewModel::retryPreparation, modifier = Modifier.fillMaxWidth()) {
+                Text("دریافت مجدد بسته‌های ناقص")
             }
         }
 
@@ -157,7 +159,7 @@ fun LanguagesScreen(
 
         PanelCard {
             Text(
-                "زبان‌های دیگر (انگلیسی، عربی، ترکی و…) هنوز موتور آفلاین ندارند و در این نسخه قابل دانلود نیستند؛ " +
+                "زبان‌های دیگر (انگلیسی، عربی، ترکی و…) هنوز موتور آفلاین ندارند و در این نسخه قابل دریافت نیستند؛ " +
                     "به‌محض افزودن موتور واقعی، در همین صفحه ظاهر می‌شوند.",
                 color = colors.muted,
                 style = MaterialTheme.typography.bodySmall
@@ -167,9 +169,9 @@ fun LanguagesScreen(
 
     if (confirmDelete) {
         ConfirmDialog(
-            title = "حذف مدل‌ها؟",
-            message = "فایل مدل فارسی و مدل تشخیص سکوت حذف می‌شوند. پرونده‌های آرشیو دست‌نخورده می‌مانند؛ " +
-                "برای تبدیل مجدد باید مدل‌ها دوباره دانلود شوند.",
+            title = "حذف بسته‌ها؟",
+            message = "بستهٔ گفتار فارسی و قابلیت تشخیص لحظه‌های گفتار حذف می‌شوند. پرونده‌های آرشیو دست‌نخورده می‌مانند؛ " +
+                "برای تبدیل مجدد باید بسته‌ها دوباره دریافت شوند.",
             confirmLabel = "حذف",
             destructive = true,
             onConfirm = {
@@ -181,5 +183,5 @@ fun LanguagesScreen(
     }
 }
 
-private const val RECOGNIZER_PINNED_BYTES = 35_815_700L
-private const val VAD_PINNED_BYTES = 1_936_861L
+private const val RECOGNIZER_PINNED_BYTES = 40_114_515L
+private const val VAD_PINNED_BYTES = 2_204_103L

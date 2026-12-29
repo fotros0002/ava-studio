@@ -186,7 +186,7 @@ fun TextEditorScreen(
                 if (showRaw) {
                     PanelCard {
                         Text(
-                            "نسخه خام تغییرناپذیر است و خروجی مستقیم موتور TinyASR است.",
+                            "نسخهٔ خام تغییرناپذیر است و مستقیماً خروجی موتور تشخیص گفتار است.",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.muted
                         )
