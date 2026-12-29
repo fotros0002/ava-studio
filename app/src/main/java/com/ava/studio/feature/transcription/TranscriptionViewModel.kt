@@ -49,15 +49,19 @@ data class TranscriptionUiState(
     /** Real wall-clock inference time and real-time factor. */
     val inferenceMs: Long = 0L,
     val rtf: Float? = null,
-    val engineInfo: String = "TinyASR فارسی (آفلاین)"
+    /** متن نمایشی برای کاربر — بدون نامهای فنی (Issue #7 §2). */
+    val engineInfo: String = "تبدیل آفلاین فارسی"
 )
 
 /**
- * File-transcription orchestrator. The full production path is:
- * SAF uri -> cache copy -> AudioDecoder (MediaCodec, PCM 16-bit) -> resample to
- * 16 kHz mono floats -> TinyASR streaming c-api -> segment JSON drain.
- * On success the audio is imported into the archive and an immutable
- * [Transcript] (raw text + real timestamps + engine metadata) is stored.
+ * File-transcription orchestrator — the single shared pipeline (Issue #7 §5).
+ * Two entry points, one pipeline:
+ *  - SAF file: uri → cache copy → decode → 16 kHz mono stream → engine →
+ *    archive (new Recording row + linked Transcript row).
+ *  - Internal recording (Issue #7 §4): Room Recording → decode directly from
+ *    the archived file (no re-import, no duplication) → same engine → only a
+ *    Transcript row linked to the SAME recording id; original audio and
+ *    metadata preserved untouched.
  */
 @HiltViewModel
 class TranscriptionViewModel @Inject constructor(
@@ -73,37 +77,88 @@ class TranscriptionViewModel @Inject constructor(
     private val engine = TinyAsrNative()
 
     private companion object {
-        /** TinyASR submodule pin recorded with each archived transcript. */
+        /** Engine revision recorded with each archived transcript (diagnostics only). */
         const val ENGINE_VERSION = "39021c5"
     }
 
-    fun transcribe(uri: Uri) {
+    private sealed interface Source {
+        data class Saf(val uri: Uri) : Source
+        data class Archived(val recordingId: String) : Source
+    }
+
+    /** تبدیل فایل انتخاب‌شده از حافظهٔ دستگاه (SAF). */
+    fun transcribe(uri: Uri) = launchPipeline(Source.Saf(uri))
+
+    /**
+     * تبدیل مستقیم یک ضبط داخلی با شناسهٔ پایدار آن — بدون دانلود/خروجی/وارد‌کردن
+     * مجدد فایل؛ همان فایل آرشیوشده با همان pipeline مشترک پردازش می‌شود.
+     */
+    fun transcribeRecording(recordingId: String) = launchPipeline(Source.Archived(recordingId))
+
+    private fun launchPipeline(source: Source) {
         if (_state.value.busy) return
         if (!TinyAsrNative.isAvailable) {
             _state.value = _state.value.copy(
-                error = "کتابخانه بومی TinyASR هنوز در این ساخت نصب نشده است. ابتدا زیرماژول و ابزار Rust را طبق راهنمای توسعه آماده کنید."
+                error = "قابلیت تبدیل در این ساخت در دسترس نیست؛ لطفاً با سازنده تماس بگیرید.",
+                busy = false
             )
             return
         }
         job = viewModelScope.launch {
             _state.value = TranscriptionUiState(
-                status = "آماده‌سازی فایل…",
+                status = "آماده‌سازی…",
                 busy = true,
                 engineInfo = _state.value.engineInfo
             )
             var modelHandle = 0L
             var fileHandle = 0L
             var decodedFile: File? = null
-            var inputFile: File? = null
+            var stagedFile: File? = null // SAF cache copy (archived on success)
             val startedAt = System.currentTimeMillis()
             try {
                 val models = modelManager.ensureModels { label, fraction ->
-                    _state.value = _state.value.copy(status = "دریافت $label", progress = fraction)
+                    _state.value = _state.value.copy(
+                        status = "دریافت $label",
+                        progress = fraction
+                    )
                 }
-                _state.value = _state.value.copy(status = "بارگذاری موتور تشخیص گفتار…", progress = 0.02f)
-                val fileMeta = queryDisplayName(uri)
-                inputFile = copyUriToCache(uri)
-                val decoded = decoder.decodeForTranscription(inputFile.absolutePath)
+                _state.value = _state.value.copy(
+                    status = "بارگذاری بسته تشخیص گفتار…",
+                    progress = 0.02f
+                )
+
+                val title: String
+                val displayFileName: String?
+                val displaySize: Long
+                val audioToDecode: String
+                when (source) {
+                    is Source.Saf -> {
+                        val fileMeta = queryDisplayName(source.uri)
+                        stagedFile = copyUriToCache(source.uri)
+                        audioToDecode = stagedFile.absolutePath
+                        displayFileName = fileMeta.first
+                        displaySize = fileMeta.second
+                        title = fileMeta.first?.substringBeforeLast('.')
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "تبدیل " + java.text.SimpleDateFormat(
+                                "yyyy-MM-dd HH:mm", java.util.Locale.US
+                            ).format(java.util.Date())
+                    }
+                    is Source.Archived -> {
+                        val recording = recordingRepository.getRecording(source.recordingId)
+                        requireNotNull(recording) { "این ضبط در آرشیو پیدا نشد." }
+                        val file = File(recording.filePath)
+                        require(file.isFile && file.length() > 0L) {
+                            "فایل صوتی این ضبط در آرشیو در دسترس نیست."
+                        }
+                        audioToDecode = file.absolutePath
+                        displayFileName = recording.title
+                        displaySize = recording.fileSize
+                        title = recording.title
+                    }
+                }
+
+                val decoded = decoder.decodeForTranscription(audioToDecode)
                 decodedFile = decoded.pcmFile
                 require(decoded.sampleRate > 0 && decoded.channels > 0) { "مشخصات صوت معتبر نیست." }
 
@@ -114,15 +169,15 @@ class TranscriptionViewModel @Inject constructor(
                         max(1, Runtime.getRuntime().availableProcessors() / 2)
                     )
                 }
-                check(modelHandle != 0L) { "بارگذاری مدل فارسی ناموفق بود." }
+                check(modelHandle != 0L) { "بارگذاری بسته تشخیص گفتار ناموفق بود." }
                 fileHandle = engine.createFile(modelHandle, "fa", 4)
-                check(fileHandle != 0L) { "ساخت نشست تبدیل فارسی ناموفق بود." }
+                check(fileHandle != 0L) { "ساخت نشست تبدیل ناموفق بود." }
 
                 _state.value = _state.value.copy(
                     status = "در حال تبدیل صوت به متن…",
                     progress = 0f,
-                    fileName = fileMeta.first,
-                    fileSizeBytes = fileMeta.second,
+                    fileName = displayFileName,
+                    fileSizeBytes = displaySize,
                     durationMs = decoded.durationMs
                 )
                 streamPcm(decoded.pcmFile, decoded.sampleRate, decoded.channels, fileHandle)
@@ -153,20 +208,25 @@ class TranscriptionViewModel @Inject constructor(
                 val durationSec = decoded.durationMs / 1000f
                 val rtf = if (durationSec > 0) (inferenceMs / 1000f) / durationSec else null
 
-                // Archive the case: audio file + immutable transcript row (Issue #7 D)
-                val saved = archiveCase(
-                    cacheFile = inputFile,
-                    formatExtension = fileMeta.first?.substringAfterLast('.'),
-                    durationMs = decoded.durationMs,
-                    sampleRate = decoded.sampleRate,
-                    peaks = decoded.peaks,
-                    rawText = finalText,
-                    segments = segments,
-                    suggestedTitle = fileMeta.first?.substringBeforeLast('.')
-                        ?.takeIf { it.isNotBlank() }
-                        ?: "تبدیل ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
-                            .format(java.util.Date())}"
-                )
+                val archived: Pair<String, String> = when (source) {
+                    is Source.Saf -> archiveImportedFile(
+                        cacheFile = stagedFile,
+                        formatExtension = displayFileName?.substringAfterLast('.'),
+                        durationMs = decoded.durationMs,
+                        sampleRate = decoded.sampleRate,
+                        peaks = decoded.peaks,
+                        rawText = finalText,
+                        segments = segments,
+                        suggestedTitle = title
+                    )
+                    is Source.Archived -> linkTranscriptToRecording(
+                        recording = requireNotNull(recordingRepository.getRecording(source.recordingId)),
+                        durationMs = decoded.durationMs,
+                        rawText = finalText,
+                        segments = segments,
+                        title = title
+                    )
+                }
 
                 _state.value = _state.value.copy(
                     status = "تبدیل با موفقیت پایان یافت و در آرشیو ذخیره شد.",
@@ -174,8 +234,8 @@ class TranscriptionViewModel @Inject constructor(
                     busy = false,
                     transcript = finalText,
                     segments = segments,
-                    savedTranscriptId = saved.first,
-                    savedRecordingId = saved.second,
+                    savedTranscriptId = archived.first,
+                    savedRecordingId = archived.second,
                     inferenceMs = inferenceMs,
                     rtf = rtf,
                     error = null
@@ -185,20 +245,34 @@ class TranscriptionViewModel @Inject constructor(
                 _state.value = _state.value.copy(
                     status = "تبدیل انجام نشد.",
                     busy = false,
-                    error = error.message ?: "خطای نامشخص"
+                    error = friendlyError(error)
                 )
             } finally {
                 if (fileHandle != 0L) runCatching { engine.freeFile(fileHandle) }
                 if (modelHandle != 0L) runCatching { engine.freeModels(modelHandle) }
                 decodedFile?.delete()
-                // inputFile was moved into the archive on success; delete only on failure
-                if (_state.value.savedRecordingId == null) inputFile?.delete()
+                // SAF cache file was moved into the archive on success; delete only on failure
+                if (_state.value.savedRecordingId == null) stagedFile?.delete()
             }
         }
     }
 
-    /** Imports the audio into the archive and stores the linked transcript row. */
-    private suspend fun archiveCase(
+    private fun friendlyError(error: Throwable): String {
+        val safe = "فایل و متن‌های شما امن هستند."
+        val message = error.message ?: "خطای نامشخص"
+        return when {
+            message.contains("فضای ذخیره") -> "$message $safe"
+            message.contains("دریافت") || message.contains("سرور") || message.contains("اتصال") ->
+                "$message. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید؛ $safe"
+            else -> "تبدیل انجام نشد: $message. $safe"
+        }
+    }
+
+    /**
+     * SAF path: imports the audio into the archive (new Recording row) and
+     * stores the linked immutable transcript.
+     */
+    private suspend fun archiveImportedFile(
         cacheFile: File?,
         formatExtension: String?,
         durationMs: Long,
@@ -236,28 +310,61 @@ class TranscriptionViewModel @Inject constructor(
             peaks = peaks
         )
         recordingRepository.insert(recording)
+        val transcriptId = insertTranscript(recording = recording, rawText = rawText, segments = segments, checksum = checksum)
+        return Pair(transcriptId, id)
+    }
+
+    /**
+     * Internal-recording path: links a new immutable transcript to the SAME
+     * archived recording. No file duplication, no metadata rewrite (Issue #7 §4).
+     */
+    private suspend fun linkTranscriptToRecording(
+        recording: Recording,
+        durationMs: Long,
+        rawText: String,
+        segments: List<TranscriptSegment>,
+        title: String
+    ): Pair<String, String> {
+        val checksum = sha256(File(recording.filePath))
+        val transcriptId = insertTranscript(
+            recording = recording.copy(durationMs = durationMs),
+            rawText = rawText,
+            segments = segments,
+            checksum = checksum,
+            title = title
+        )
+        return Pair(transcriptId, recording.id)
+    }
+
+    private suspend fun insertTranscript(
+        recording: Recording,
+        rawText: String,
+        segments: List<TranscriptSegment>,
+        checksum: String?,
+        title: String = recording.title
+    ): String {
         val transcriptId = java.util.UUID.randomUUID().toString()
         transcriptRepository.insert(
             Transcript(
                 id = transcriptId,
-                title = suggestedTitle,
-                recordingId = id,
-                audioPath = target.absolutePath,
-                audioDurationMs = durationMs,
-                audioSizeBytes = target.length(),
+                title = title,
+                recordingId = recording.id,
+                audioPath = recording.filePath,
+                audioDurationMs = recording.durationMs,
+                audioSizeBytes = recording.fileSize,
                 language = "fa",
                 engine = "TinyASR",
                 engineVersion = ENGINE_VERSION,
                 rawText = rawText,
                 editedText = "",
                 segments = segments,
-                createdAt = now,
-                updatedAt = now,
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis(),
                 status = if (rawText.isBlank()) TranscriptStatus.FAILED else TranscriptStatus.READY,
                 audioChecksum = checksum
             )
         )
-        return Pair(transcriptId, id)
+        return transcriptId
     }
 
     private suspend fun queryDisplayName(uri: Uri): Pair<String?, Long> =
@@ -309,6 +416,12 @@ class TranscriptionViewModel @Inject constructor(
             rtf = null,
             inferenceMs = 0
         )
+    }
+
+    fun clearError() {
+        if (_state.value.error != null) {
+            _state.value = _state.value.copy(error = null)
+        }
     }
 
     private suspend fun copyUriToCache(uri: Uri): File = withContext(Dispatchers.IO) {

@@ -184,14 +184,20 @@ private fun AvaNavHost(navController: NavHostController, modifier: Modifier) {
                 onOpenFileTranscription = { navController.navigate("transcription") },
                 onOpenLiveSpeech = { navController.navigate(TopLevelDest.RECORD.route) },
                 onOpenTranscripts = { navController.navigate("transcripts") },
-                onOpenLanguages = { navController.navigate("languages") }
+                onOpenLanguages = { navController.navigate("languages") },
+                onTranscribeRequested = { id -> navController.navigate("transcription?rid=$id") }
             )
         }
-        composable(TopLevelDest.RECORD.route) { RecordScreen() }
+        composable(TopLevelDest.RECORD.route) {
+            RecordScreen(
+                onTranscribeRequested = { id -> navController.navigate("transcription?rid=$id") }
+            )
+        }
         composable(TopLevelDest.FILES.route) {
             RecordingsScreen(
                 onOpenPlayer = { id -> navController.navigate("player/$id") },
-                onOpenEditor = { id -> navController.navigate("editor?rid=$id") }
+                onOpenEditor = { id -> navController.navigate("editor?rid=$id") },
+                onTranscribe = { id -> navController.navigate("transcription?rid=$id") }
             )
         }
         composable(
@@ -213,7 +219,10 @@ private fun AvaNavHost(navController: NavHostController, modifier: Modifier) {
             route = "player/{rid}",
             arguments = listOf(navArgument("rid") { type = NavType.StringType })
         ) {
-            PlayerScreen(onBack = { navController.popBackStack() })
+            PlayerScreen(
+                onBack = { navController.popBackStack() },
+                onTranscribe = { id -> navController.navigate("transcription?rid=$id") }
+            )
         }
         composable(TopLevelDest.MORE.route) {
             MoreScreen(
@@ -227,8 +236,18 @@ private fun AvaNavHost(navController: NavHostController, modifier: Modifier) {
         composable("settings") { SettingsScreen(onBack = { navController.popBackStack() }) }
         composable("help") { HelpScreen(onBack = { navController.popBackStack() }) }
         composable("about") { AboutScreen(onBack = { navController.popBackStack() }) }
-        composable("transcription") {
+        composable(
+            route = "transcription?rid={rid}",
+            arguments = listOf(
+                navArgument("rid") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) {
             TranscriptionScreen(
+                recordingId = it.arguments?.getString("rid"),
                 onBack = { navController.popBackStack() },
                 onOpenTranscript = { tid -> navController.navigate("text-editor/$tid") },
                 onOpenExport = { tid -> navController.navigate("export/$tid") }

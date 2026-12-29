@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.MoreVert
@@ -84,7 +85,8 @@ import com.ava.studio.domain.model.RecordingSort
 fun RecordingsScreen(
     viewModel: RecordingsViewModel = hiltViewModel(),
     onOpenPlayer: (String) -> Unit,
-    onOpenEditor: (String) -> Unit
+    onOpenEditor: (String) -> Unit,
+    onTranscribe: (String) -> Unit = {}
 ) {
     val colors = avaColors()
     val context = LocalContext.current
@@ -93,6 +95,7 @@ fun RecordingsScreen(
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val transcriptByRecording by viewModel.transcriptByRecording.collectAsStateWithLifecycle()
 
     var showSearch by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -264,12 +267,14 @@ fun RecordingsScreen(
                         selected = rec.id in selection,
                         selecting = selection.isNotEmpty(),
                         viewModel = viewModel,
+                        hasTranscript = transcriptByRecording.containsKey(rec.id),
                         onOpen = { onOpenPlayer(rec.id) },
                         onEdit = { onOpenEditor(rec.id) },
                         onRename = { renameTarget = rec },
                         onDesc = { descTarget = rec },
                         onDelete = { deleteTarget = rec },
-                        onExport = { viewModel.requestExport(rec) }
+                        onExport = { viewModel.requestExport(rec) },
+                        onTranscribe = { onTranscribe(rec.id) }
                     )
                 }
             }
@@ -281,12 +286,14 @@ fun RecordingsScreen(
                         selected = rec.id in selection,
                         selecting = selection.isNotEmpty(),
                         viewModel = viewModel,
+                        hasTranscript = transcriptByRecording.containsKey(rec.id),
                         onOpen = { onOpenPlayer(rec.id) },
                         onEdit = { onOpenEditor(rec.id) },
                         onRename = { renameTarget = rec },
                         onDesc = { descTarget = rec },
                         onDelete = { deleteTarget = rec },
-                        onExport = { viewModel.requestExport(rec) }
+                        onExport = { viewModel.requestExport(rec) },
+                        onTranscribe = { onTranscribe(rec.id) }
                     )
                 }
             }
@@ -349,20 +356,22 @@ fun RecordingsScreen(
     }
 }
 
-private enum class RecMenu { PLAY, EDIT, RENAME, DESC, FAVORITE, SHARE, EXPORT, DELETE }
+private enum class RecMenu { TRANSCRIBE, PLAY, EDIT, RENAME, DESC, FAVORITE, SHARE, EXPORT, DELETE }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecordingMenu(
     rec: Recording,
     isFavorite: Boolean,
+    hasTranscript: Boolean,
     viewModel: RecordingsViewModel,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onRename: () -> Unit,
     onDesc: () -> Unit,
     onDelete: () -> Unit,
-    onExport: () -> Unit
+    onExport: () -> Unit,
+    onTranscribe: () -> Unit
 ) {
     val colors = avaColors()
     var expanded by remember { mutableStateOf(false) }
@@ -376,6 +385,7 @@ private fun RecordingMenu(
                     text = {
                         Text(
                             when (action) {
+                                RecMenu.TRANSCRIBE -> if (hasTranscript) "مشاهده متن" else "تبدیل به متن"
                                 RecMenu.PLAY -> "پخش"
                                 RecMenu.EDIT -> "ویرایش صوت"
                                 RecMenu.RENAME -> "تغییر نام"
@@ -391,6 +401,7 @@ private fun RecordingMenu(
                     leadingIcon = {
                         Icon(
                             when (action) {
+                                RecMenu.TRANSCRIBE -> if (hasTranscript) Icons.Rounded.Description else Icons.Rounded.GraphicEq
                                 RecMenu.PLAY -> Icons.Rounded.PlayArrow
                                 RecMenu.EDIT -> Icons.Rounded.ContentCut
                                 RecMenu.RENAME -> Icons.Rounded.DriveFileRenameOutline
@@ -407,6 +418,7 @@ private fun RecordingMenu(
                     onClick = {
                         expanded = false
                         when (action) {
+                            RecMenu.TRANSCRIBE -> onTranscribe()
                             RecMenu.PLAY -> onOpen()
                             RecMenu.EDIT -> onEdit()
                             RecMenu.RENAME -> onRename()
@@ -442,12 +454,14 @@ private fun ListRecordingCard(
     selected: Boolean,
     selecting: Boolean,
     viewModel: RecordingsViewModel,
+    hasTranscript: Boolean,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onRename: () -> Unit,
     onDesc: () -> Unit,
     onDelete: () -> Unit,
-    onExport: () -> Unit
+    onExport: () -> Unit,
+    onTranscribe: () -> Unit
 ) {
     val colors = avaColors()
     PanelCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
@@ -498,16 +512,26 @@ private fun ListRecordingCard(
             IconButton(onClick = onOpen) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = "پخش", tint = colors.blue)
             }
+            // CTA پیدای تبدیل به متن/مشاهده متن در هر ردیف (بخش 4 Issue)
+            IconButton(onClick = onTranscribe) {
+                Icon(
+                    if (hasTranscript) Icons.Rounded.Description else Icons.Rounded.GraphicEq,
+                    contentDescription = if (hasTranscript) "مشاهده متن" else "تبدیل به متن",
+                    tint = colors.cyan
+                )
+            }
             RecordingMenu(
                 rec = rec,
                 isFavorite = rec.isFavorite,
+                hasTranscript = hasTranscript,
                 viewModel = viewModel,
                 onOpen = onOpen,
                 onEdit = onEdit,
                 onRename = onRename,
                 onDesc = onDesc,
                 onDelete = onDelete,
-                onExport = onExport
+                onExport = onExport,
+                onTranscribe = onTranscribe
             )
         }
     }
@@ -520,12 +544,14 @@ private fun GridRecordingCard(
     selected: Boolean,
     selecting: Boolean,
     viewModel: RecordingsViewModel,
+    hasTranscript: Boolean,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onRename: () -> Unit,
     onDesc: () -> Unit,
     onDelete: () -> Unit,
-    onExport: () -> Unit
+    onExport: () -> Unit,
+    onTranscribe: () -> Unit
 ) {
     val colors = avaColors()
     PanelCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp)) {
@@ -552,13 +578,15 @@ private fun GridRecordingCard(
                 RecordingMenu(
                     rec = rec,
                     isFavorite = rec.isFavorite,
+                    hasTranscript = hasTranscript,
                     viewModel = viewModel,
                     onOpen = onOpen,
                     onEdit = onEdit,
                     onRename = onRename,
                     onDesc = onDesc,
                     onDelete = onDelete,
-                    onExport = onExport
+                    onExport = onExport,
+                    onTranscribe = onTranscribe
                 )
             }
             com.ava.studio.core.designsystem.StaticWaveform(

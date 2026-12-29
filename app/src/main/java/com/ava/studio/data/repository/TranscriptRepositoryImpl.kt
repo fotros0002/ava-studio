@@ -25,6 +25,15 @@ class TranscriptRepositoryImpl @Inject constructor(
     override suspend fun getTranscript(id: String): Transcript? =
         dao.getTranscript(id)?.toDomain()
 
+    override fun observeLatestForRecording(recordingId: String): Flow<Transcript?> =
+        dao.observeLatestTranscriptForRecording(recordingId).map { it?.toDomain() }
+
+    override suspend fun latestForRecording(recordingId: String): Transcript? =
+        dao.latestTranscriptForRecording(recordingId)?.toDomain()
+
+    override fun observeAll(): Flow<List<Transcript>> =
+        dao.observeAllTranscripts().map { list -> list.map { it.toDomain() } }
+
     override suspend fun insert(transcript: Transcript) =
         dao.upsertTranscript(transcript.toEntity())
 

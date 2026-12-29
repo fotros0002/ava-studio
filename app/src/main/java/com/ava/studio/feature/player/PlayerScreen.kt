@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VolumeMute
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Forward5
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,10 +73,12 @@ private val SpeedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel = hiltViewModel(),
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onTranscribe: (String) -> Unit = {}
 ) {
     val colors = avaColors()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val hasTranscript by viewModel.hasTranscript.collectAsStateWithLifecycle()
     var showSpeedSheet by remember { mutableStateOf(false) }
 
     Column(
@@ -108,6 +113,25 @@ fun PlayerScreen(
                 subtitle = "از آرشیو یک فایل انتخاب کنید"
             )
             return@Column
+        }
+
+        // CTA پیدای تبدیل به متن (بخش 4 Issue: قابلیت فقط در منوی پنهان نباشد)
+        ui.current?.let { current ->
+            Button(
+                onClick = { onTranscribe(current.id) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.cyan,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    if (hasTranscript) Icons.Rounded.Description else Icons.Rounded.GraphicEq,
+                    contentDescription = null
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (hasTranscript) "مشاهده متن این ضبط" else "تبدیل این ضبط به متن")
+            }
         }
 
         // Waveform seek

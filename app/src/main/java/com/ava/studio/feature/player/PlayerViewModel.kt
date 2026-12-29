@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -55,6 +56,7 @@ data class PlayerUiState(
 class PlayerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: RecordingRepository,
+    private val transcriptRepository: com.ava.studio.domain.repository.TranscriptRepository,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -65,6 +67,15 @@ class PlayerViewModel @Inject constructor(
 
     private val _ui = MutableStateFlow(PlayerUiState())
     val ui: StateFlow<PlayerUiState> = _ui.asStateFlow()
+
+    /** آیا ضبطِ در حال پخش متن دارد؟ (CTA مشاهده متن / تبدیل به متن) */
+    val hasTranscript: StateFlow<Boolean> = combine(
+        _ui,
+        transcriptRepository.observeAll()
+    ) { state, transcripts ->
+        val rid = state.current?.id ?: return@combine false
+        transcripts.any { it.recordingId == rid }
+    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), false)
 
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null

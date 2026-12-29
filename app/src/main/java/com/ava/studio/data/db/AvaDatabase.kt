@@ -138,6 +138,17 @@ interface AvaDao {
     @Query("SELECT * FROM transcripts WHERE id = :id")
     suspend fun getTranscript(id: String): TranscriptEntity?
 
+    /** Newest transcript linked to a recording — «این ضبط متن دارد؟» برای CTAها. */
+    @Query("SELECT * FROM transcripts WHERE recordingId = :recordingId ORDER BY createdAt DESC LIMIT 1")
+    fun observeLatestTranscriptForRecording(recordingId: String): Flow<TranscriptEntity?>
+
+    @Query("SELECT * FROM transcripts WHERE recordingId = :recordingId ORDER BY createdAt DESC LIMIT 1")
+    suspend fun latestTranscriptForRecording(recordingId: String): TranscriptEntity?
+
+    /** همهٔ متنها — برای نگاشت ضبط→متن در فهرست ضبطها (CTA تبدیل به متن). */
+    @Query("SELECT * FROM transcripts ORDER BY createdAt DESC")
+    fun observeAllTranscripts(): Flow<List<TranscriptEntity>>
+
     @Upsert
     suspend fun upsertTranscript(entity: TranscriptEntity)
 

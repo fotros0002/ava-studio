@@ -46,6 +46,11 @@ interface SettingsRepository {
 /** Contract for the transcript archive (Room-backed). */
 interface TranscriptRepository {
     fun observeTranscripts(query: String, sort: TranscriptSort): Flow<List<Transcript>>
+    /** Newest transcript linked to a recording (for «مشاهده/ویرایش متن» CTAها). */
+    fun observeLatestForRecording(recordingId: String): Flow<Transcript?>
+    suspend fun latestForRecording(recordingId: String): Transcript?
+    /** همهٔ متنها برای نگاشت ضبط→متن در فهرست ضبطها. */
+    fun observeAll(): Flow<List<Transcript>>
     suspend fun getTranscript(id: String): Transcript?
     suspend fun insert(transcript: Transcript)
     suspend fun updateEditedText(id: String, text: String)
