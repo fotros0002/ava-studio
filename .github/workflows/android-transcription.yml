@@ -73,11 +73,36 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-log-${{ github.sha }}
-          path: build.log
+          path: |
+            build.log
+            androidtest-resolve.log
           retention-days: 7
+          if-no-files-found: ignore
 
       - name: Run JVM unit tests
         run: ./gradlew --no-daemon testDebugUnitTest 2>&1 | tee unit-test.log; exit ${PIPESTATUS[0]}
+
+      - name: Pre-resolve androidTest dependencies (absorb transient DNS/network failures)
+        # The E2E step resolves the androidTest runtime classpath only when
+        # `installDebugAndroidTest` runs INSIDE the emulator job. A transient
+        # GitHub-runner DNS failure there (run 52537766483: "Temporary failure
+        # in name resolution" for repo.maven.apache.org) fails the whole job
+        # with no retry. Building the test APK here, ahead of the emulator,
+        # resolves and caches every artifact while the network is available,
+        # with retries; the emulator stage then installs a fully up-to-date
+        # APK without touching the network.
+        run: |
+          set -o pipefail
+          ok=0
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon assembleDebugAndroidTest 2>&1 | tee androidtest-resolve.log; then
+              ok=1
+              break
+            fi
+            echo "androidTest dependency resolution attempt $attempt failed; retrying in 30s..."
+            sleep 30
+          done
+          [ "$ok" = 1 ] || { echo "androidTest dependencies could not be resolved after 3 attempts"; exit 1; }
 
       - name: Enable KVM group perms
         run: |
