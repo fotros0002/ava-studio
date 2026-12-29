@@ -97,8 +97,19 @@ class AacStreamEncoder(
         // BufferOverflowException for any input beyond KEY_MAX_INPUT_SIZE.
         var offset = 0
         while (offset < samplesPerChannel) {
-            val inputIndex = codec.dequeueInputBuffer(10_000L)
-            if (inputIndex < 0) return // codec busy; same drop-on-busy semantics as before
+            // The codec only returns an input buffer once its output has been
+            // consumed, so drain and retry instead of dropping audio. The
+            // first version of this fix returned on the first failed dequeue,
+            // which silently truncated the stream whenever one 10 ms window
+            // was missed (emulator-load dependent, CI run 52552710015).
+            var inputIndex = codec.dequeueInputBuffer(10_000L)
+            var retries = 0
+            while (inputIndex < 0 && retries < 100) {
+                drain(false)
+                inputIndex = codec.dequeueInputBuffer(10_000L)
+                retries++
+            }
+            if (inputIndex < 0) return // codec unavailable after ~2 s: bounded give-up
             val buffer = codec.getInputBuffer(inputIndex)!!
             buffer.clear()
             val capacityShorts = buffer.capacity() / 2
