@@ -53,7 +53,12 @@ mkdir -p e2e-out
 
 # Layered pull of the on-device E2E reports. Nothing is uninstalled here, so
 # the app-internal copies exist; the other layers cover root/run-as quirks.
-for name in transcription_report real_voice_report; do
+for name in transcription_report real_voice_report live_stream_report; do
+  case "$name" in
+    transcription_report) STORE="ava_e2e_transcription_report.json"; GREP="E2E_REPORT_JSON";;
+    real_voice_report)    STORE="ava_e2e_real_voice_report.json";    GREP="REAL_VOICE_REPORT_JSON";;
+    live_stream_report)   STORE="ava_live_stream_report.json";       GREP="E2E_LIVE_JSON";;
+  esac
   # 1. app-internal file (root cat — run-as fails on root adbd images)
   INT=/data/data/com.ava.studio/files/e2e_out/$name.json
   adb exec-out cat "$INT" > "e2e-out/$name.json" 2>/dev/null || true
@@ -63,7 +68,7 @@ for name in transcription_report real_voice_report; do
   fi
   if [ ! -s "e2e-out/$name.json" ]; then
     # 3. MediaStore /sdcard/Download copy written by the test
-    adb pull "/sdcard/Download/ava_e2e_$name.json" "e2e-out/$name.json" 2>/dev/null || true
+    adb pull "/sdcard/Download/$STORE" "e2e-out/$name.json" 2>/dev/null || true
   fi
   if [ ! -s "e2e-out/$name.json" ]; then
     # 4. app-external mirror via adb pull
@@ -72,13 +77,9 @@ for name in transcription_report real_voice_report; do
   if [ ! -s "e2e-out/$name.json" ]; then
     # 5. logcat ring buffer (tests always log the full JSON)
     if [ ! -f e2e-out/logcat_dump.txt ]; then
-      adb logcat -d -s AVA-E2E:I AVA-E2E-REAL:I > e2e-out/logcat_dump.txt 2>/dev/null || true
+      adb logcat -d -s AVA-E2E:I AVA-E2E-REAL:I AVA-LIVE-E2E:I > e2e-out/logcat_dump.txt 2>/dev/null || true
     fi
-    if [ "$name" = transcription_report ]; then
-      LINE=$(grep -o "E2E_REPORT_JSON .*" e2e-out/logcat_dump.txt | tail -1 | sed 's/^E2E_REPORT_JSON //')
-    else
-      LINE=$(grep -o "REAL_VOICE_REPORT_JSON .*" e2e-out/logcat_dump.txt | tail -1 | sed 's/^REAL_VOICE_REPORT_JSON //')
-    fi
+    LINE=$(grep -o "$GREP .*" e2e-out/logcat_dump.txt | tail -1 | sed "s/^$GREP //")
     if [ -n "$LINE" ]; then
       printf '%s\n' "$LINE" > "e2e-out/$name.json"
     fi
