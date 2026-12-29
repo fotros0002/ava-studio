@@ -199,7 +199,6 @@ jobs:
         run: |
           SHA=$(sha256sum app-debug.apk | cut -d' ' -f1)
           SIZE=$(stat -c%s app-debug.apk)
-          VERSION=$(unzip -p app-debug.apk META-INF/androidx.version.versioncode 2>/dev/null | head -c0; echo "")
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "size=$SIZE" >> "$GITHUB_OUTPUT"
 
