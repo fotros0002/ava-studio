@@ -202,10 +202,10 @@ class DeleteArchiveAcceptanceTest {
                 header[off + 1] = ((v shr 8) and 0xFF).toByte()
             }
             val dataLen = pcm.size
-            putInt(0, 0x52494646) // RIFF
+            putInt(0, 0x46464952) // "RIFF" as little-endian bytes
             putInt(4, 36 + dataLen)
-            putInt(8, 0x57415645) // WAVE
-            putInt(12, 0x666D7420) // fmt
+            putInt(8, 0x45564157) // "WAVE"
+            putInt(12, 0x20746D66) // "fmt "
             putInt(16, 16)
             putShort(20, 1) // PCM
             putShort(22, channels)
@@ -213,7 +213,7 @@ class DeleteArchiveAcceptanceTest {
             putInt(28, sampleRate * channels * 2)
             putShort(32, (channels * 2))
             putShort(34, 16)
-            putInt(36, 0x64617461) // data
+            putInt(36, 0x61746164) // "data"
             putInt(40, dataLen)
             raf.write(header)
             raf.write(pcm)

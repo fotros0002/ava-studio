@@ -347,10 +347,10 @@ class LongFileCoverageAcceptanceTest {
             header[off + 1] = ((v shr 8) and 0xFF).toByte()
         }
         val dataLen = pcmBytes.toInt()
-        putInt(0, 0x52494646)
+        putInt(0, 0x46464952)
         putInt(4, 36 + dataLen)
-        putInt(8, 0x57415645)
-        putInt(12, 0x666D7420)
+        putInt(8, 0x45564157)
+        putInt(12, 0x20746D66)
         putInt(16, 16)
         putShort(20, 1)
         putShort(22, 1)
@@ -358,7 +358,7 @@ class LongFileCoverageAcceptanceTest {
         putInt(28, sampleRate * 2)
         putShort(32, 2)
         putShort(34, 16)
-        putInt(36, 0x64617461)
+        putInt(36, 0x61746164)
         putInt(40, dataLen)
         return header
     }
