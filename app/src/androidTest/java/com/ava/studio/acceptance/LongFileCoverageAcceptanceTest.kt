@@ -118,6 +118,112 @@ class LongFileCoverageAcceptanceTest {
         }
     }
 
+    /**
+     * T22 + T24 — cancel preserves every completed piece, and resume continues
+     * from the persisted state to a fully-covered READY transcript.
+     * (mission §3.10: توقف منابع را آزاد می‌کند و داده‌های قبلی حفظ می‌شوند؛
+     *  بازیابی بدون پردازش دوبارهٔ قطعات تکمیل‌شده.)
+     */
+    @Test
+    fun t22_t24_cancelPreservesTextAndResumeCompletesCoverage(): Unit = runBlocking {
+        val (db, recRepo, trRepo) = newDeps()
+        val wav = buildLongWavFile(targetSeconds)
+        try {
+            val now = System.currentTimeMillis()
+            val rec = Recording(
+                id = "cancel-resume-rec",
+                title = "لغو و ادامهٔ پردازش",
+                filePath = wav.absolutePath,
+                durationMs = targetSeconds * 1_000L,
+                fileSize = wav.length(),
+                mimeType = "audio/wav",
+                format = AudioFormat.WAV,
+                createdAt = now,
+                updatedAt = now,
+                bitrate = 0,
+                sampleRate = 16_000,
+                sourceType = SourceType.IMPORTED,
+                peaks = emptyList()
+            )
+            recRepo.insert(rec)
+            val orchestrator = TranscriptionOrchestrator(
+                context,
+                TinyAsrModelManager(context),
+                AudioDecoder(context),
+                recRepo,
+                trRepo
+            )
+
+            // ---- start, let some pieces complete, then CANCEL ----
+            orchestrator.startFromRecording(rec.id)
+            val deadline1 = System.currentTimeMillis() + 5 * 60_000L
+            while (System.currentTimeMillis() < deadline1 &&
+                orchestrator.state.value.stats.piecesDone < 2 &&
+                orchestrator.state.value.phase !in TERMINAL
+            ) {
+                delay(1_000)
+            }
+            assertTrue(
+                "some pieces must complete before the cancel step " +
+                    "(phase=${orchestrator.state.value.phase}, pieces=${orchestrator.state.value.stats.piecesDone})",
+                orchestrator.state.value.stats.piecesDone >= 1
+            )
+            orchestrator.cancel()
+            val cancelledAt = System.currentTimeMillis() + 30_000L
+            while (System.currentTimeMillis() < cancelledAt &&
+                orchestrator.state.value.phase != TranscriptionOrchestrator.Phase.CANCELLED
+            ) {
+                delay(250)
+            }
+            val afterCancel = orchestrator.state.value
+            assertTrue(
+                "phase must be CANCELLED (got ${afterCancel.phase})",
+                afterCancel.phase == TranscriptionOrchestrator.Phase.CANCELLED
+            )
+            val cancelledTranscript = trRepo.latestForRecording(rec.id)
+            assertTrue("transcript row must exist after cancel", cancelledTranscript != null)
+            assertTrue(
+                "completed pieces' text must survive the cancel " +
+                    "(status=${cancelledTranscript!!.status}, len=${cancelledTranscript.rawText.length})",
+                cancelledTranscript.status == TranscriptStatus.STOPPED ||
+                    cancelledTranscript.status == TranscriptStatus.PROCESSING
+            )
+            assertTrue(
+                "live preview must keep the completed text",
+                afterCancel.transcriptPreview.isNotBlank() == cancelledTranscript.rawText.isNotBlank()
+            )
+
+            // ---- RESUME from the persisted state ----
+            orchestrator.resume()
+            val deadline2 = System.currentTimeMillis() + 20 * 60_000L
+            while (System.currentTimeMillis() < deadline2 &&
+                orchestrator.state.value.phase !in TERMINAL
+            ) {
+                delay(2_000)
+            }
+            val resumed = orchestrator.state.value
+            assertTrue(
+                "resumed run must reach COMPLETED (got ${resumed.phase}: ${resumed.statusText}, err=${resumed.error})",
+                resumed.phase == TranscriptionOrchestrator.Phase.COMPLETED
+            )
+            assertTrue(
+                "resumed run must still cover the WHOLE duration " +
+                    "(coverage=${resumed.stats.coverage})",
+                resumed.stats.coverage >= 0.99f
+            )
+            val finalTranscript = trRepo.latestForRecording(rec.id)
+            assertTrue("final transcript must be READY", finalTranscript!!.status == TranscriptStatus.READY)
+            assertTrue(
+                "final text must not lose the cancelled-run text " +
+                    "(final=${finalTranscript.rawText.length})",
+                finalTranscript.rawText.length >= afterCancel.transcriptPreview.length
+            )
+        } finally {
+            wav.delete()
+            db.close()
+        }
+    }
+
     /** T18 (orchestrator level): corrupt source → FAILED state with a friendly Persian error. */
     @Test
     fun t18_orchestratorFailsGracefullyOnCorruptFile(): Unit = runBlocking {

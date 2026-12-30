@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  انیمیشن «تبدیل صوت به متن» — SVG واقعی متحرک (SMIL + CSS)، خودکفا، بدون اینترنت، بدون GIF.
+  RTL-friendly؛ همهٔ متن‌ها به‌صورت shape است تا جهت‌گیری مستقل باشد.
+
+  وضعیت‌ها — کلاس ریشهٔ svg را عوض کنید (یا با JS بر اساس وضعیت واقعی task):
+    .state-idle        : آماده/انتظار — موج کم‌نوسان، خطوط خالی
+    .state-preparing   : آماده‌سازی بسته — موج آرام + چرخش نشانگر
+    .state-processing  : در حال تبدیل — موج زنده + ذرات جاری + خطوط پرشونده
+    .state-paused      : متوقف/لغو — ایستا با رنگ کهربایی
+    .state-completed   : تکمیل موفق — همهٔ خطوط پر + تیک سبز
+    .state-error       : خطا — قرمز
+
+  پیوند با وضعیت واقعی پردازش: درصد پیشرفتِ خطوط متنی با CSS متغیر fill
+  (0..1) به‌روزرسانی می‌شود؛ در رندر داخل اپلیکیشن همین مقدار از
+  TranscriptionOrchestrator.TaskState.progress می‌آید (بخش مستندسازی:
+  docs/TRANSCRIPTION_ANIMATION.md).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120"
+     class="state-idle" width="320" height="120" role="img"
+     aria-label="انیمیشن تبدیل صوت به متن">
+  <style>
+    svg { --fill: 0.15; }
+    .wave  { fill: #3b82f6; }
+    .dot   { fill: #3b82f6; }
+    .line  { stroke: #22d3ee; stroke-width: 7; stroke-linecap: round; stroke-dasharray: 74; }
+    .ghost { stroke: #26314a; stroke-width: 7; stroke-linecap: round; }
+    .tick  { stroke: #22c55e; stroke-width: 5; stroke-linecap: round; fill: none; opacity: 0; }
+    .err   { stroke: #ef4444; stroke-width: 5; stroke-linecap: round; opacity: 0; }
+
+    /* موج صوتی — فقط در idle/preparing/processing حرکت دارد */
+    .state-idle .w1, .state-idle .w2, .state-idle .w3,
+    .state-preparing .w1, .state-preparing .w2, .state-preparing .w3,
+    .state-processing .w1, .state-processing .w2, .state-processing .w3 {
+      animation: wave 1.6s ease-in-out infinite alternate;
+      transform-origin: 20px 50px;
+    }
+    .state-idle .w2, .state-preparing .w2, .state-processing .w2 { animation-delay: -0.4s; }
+    .state-idle .w3, .state-preparing .w3, .state-processing .w3 { animation-delay: -0.8s; }
+    @keyframes wave { from { transform: scaleY(0.35); } to { transform: scaleY(1.25); } }
+
+    /* ذرات انتقال داده — فقط در processing */
+    .state-processing .dot { animation: flow 2.4s linear infinite; }
+    .state-processing .d2 { animation-delay: -0.8s; }
+    .state-processing .d3 { animation-delay: -1.6s; }
+    @keyframes flow {
+      from { transform: translate(46px, 50px);  opacity: 0; }
+      15%  { opacity: 1; }
+      to   { transform: translate(180px, 50px); opacity: 0; }
+    }
+
+    /* آماده‌سازی: نقطهٔ چرخان */
+    .state-preparing .spin { animation: spin 1.2s linear infinite; transform-origin: 120px 50px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* خطوط متنی — پیشرفت واقعی با fill */
+    .line { stroke-dashoffset: calc(74 * (1 - var(--fill))); transition: stroke-dashoffset .3s linear; }
+    .state-processing .line, .state-completed .line { animation: none; }
+
+    /* وضعیت‌ها: رنگ‌ها و عناصر مربوطه */
+    .state-paused .wave  { fill: #f59e0b; }
+    .state-paused .line  { stroke: #f59e0b; stroke-dashoffset: calc(74 * (1 - var(--fill))); }
+    .state-completed .wave { fill: #22c55e; }
+    .state-completed .line { stroke: #22c55e; stroke-dashoffset: 0; }
+    .state-completed .tick { opacity: 1; }
+    .state-error .wave { fill: #ef4444; }
+    .state-error .line { stroke: #ef4444; }
+    .state-error .err { opacity: 1; }
+
+    /* کاهش حرکت (دسترس‌پذیری) */
+    @media (prefers-reduced-motion: reduce) {
+      .w1, .w2, .w3, .dot, .spin { animation: none !important; }
+    }
+  </style>
+
+  <!-- موج صوتی -->
+  <g>
+    <rect class="wave w1" x="8"  y="38" width="5" height="24" rx="2.5"/>
+    <rect class="wave w2" x="18" y="32" width="5" height="36" rx="2.5"/>
+    <rect class="wave w3" x="28" y="40" width="5" height="20" rx="2.5"/>
+  </g>
+
+  <!-- ذرات انتقال -->
+  <circle class="dot d1" cx="46" cy="50" r="3"/>
+  <circle class="dot d2" cx="46" cy="50" r="3"/>
+  <circle class="dot d3" cx="46" cy="50" r="3"/>
+  <g class="spin">
+    <circle cx="120" cy="50" r="4" fill="none" stroke="#3b82f6" stroke-width="3"
+            stroke-dasharray="12 8" opacity="0.9"/>
+  </g>
+
+  <!-- خطوط متنی (RTL: از راست پر می‌شوند) -->
+  <g>
+    <line class="ghost" x1="240" y1="26" x2="312" y2="26"/>
+    <line class="ghost" x1="240" y1="46" x2="312" y2="46"/>
+    <line class="ghost" x1="240" y1="66" x2="312" y2="66"/>
+    <line class="ghost" x1="262" y1="86" x2="312" y2="86"/>
+    <line class="line l1" x1="312" y1="26" x2="240" y2="26"/>
+    <line class="line l2" x1="312" y1="46" x2="240" y2="46"/>
+    <line class="line l3" x1="312" y1="66" x2="240" y2="66"/>
+    <line class="line l4" x1="312" y1="86" x2="262" y2="86"/>
+  </g>
+
+  <!-- تیک تکمیل -->
+  <g class="tick-g">
+    <path class="tick" d="M 146 46 l 7 8 l 14 -18"/>
+  </g>
+  <!-- علامت خطا -->
+  <g class="err-g">
+    <line class="err" x1="146" y1="40" x2="160" y2="56"/>
+    <line class="err" x1="160" y1="40" x2="146" y2="56"/>
+  </g>
+</svg>
