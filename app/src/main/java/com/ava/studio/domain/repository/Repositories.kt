@@ -53,9 +53,22 @@ interface TranscriptRepository {
     fun observeAll(): Flow<List<Transcript>>
     suspend fun getTranscript(id: String): Transcript?
     suspend fun insert(transcript: Transcript)
+    /** ذخیرهٔ تدریجی/نهایی خروجی موتور (raw + segments + status) توسط پایپ‌لاین تبدیل. */
+    suspend fun updateTranscriptionResult(
+        id: String,
+        rawText: String,
+        segments: List<TranscriptSegment>,
+        status: TranscriptStatus
+    )
     suspend fun updateEditedText(id: String, text: String)
+    /** فقط تغییر وضعیت (متن/قطعات دست‌نخورده). */
+    suspend fun updateStatus(id: String, status: TranscriptStatus)
     suspend fun updateTitle(id: String, title: String)
     suspend fun updateTags(id: String, tags: List<String>)
     suspend fun deleteAll(ids: List<String>)
+    /** شناسهٔ متنهای مرتبط با یک ضبط (پاک‌سازی بدون رکورد یتیم). */
+    suspend fun idsForRecording(recordingId: String): List<String>
+    /** حذف همهٔ متنهای مرتبط با یک ضبط. */
+    suspend fun deleteForRecording(recordingId: String)
     suspend fun count(): Int
 }

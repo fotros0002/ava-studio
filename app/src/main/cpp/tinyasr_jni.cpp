@@ -71,6 +71,50 @@ Java_com_ava_studio_feature_transcription_TinyAsrNative_progress(
     return tinyasr_file_progress(reinterpret_cast<tinyasr_file *>(fileHandle));
 }
 
+JNIEXPORT jlong JNICALL
+Java_com_ava_studio_feature_transcription_TinyAsrNative_createSession(
+    JNIEnv *env, jobject, jlong modelHandle, jstring language, jint beam, jint lowCpu) {
+    auto *models = reinterpret_cast<tinyasr_models *>(modelHandle);
+    const char *lang = env->GetStringUTFChars(language, nullptr);
+    char error[512] = {0};
+    // clock = NULL: re-decode time is estimated internally; beam 0 means default.
+    tinyasr_session *session = tinyasr_session_new(
+        models, lang, nullptr,
+        static_cast<uint32_t>(beam), lowCpu != 0 ? 1 : 0, error, sizeof(error));
+    env->ReleaseStringUTFChars(language, lang);
+    if (!session) LOGE("tinyasr_session_new: %s", error);
+    return reinterpret_cast<jlong>(session);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_ava_studio_feature_transcription_TinyAsrNative_pushSession(
+    JNIEnv *env, jobject, jlong sessionHandle, jfloatArray samples) {
+    auto *session = reinterpret_cast<tinyasr_session *>(sessionHandle);
+    if (!session || !samples) return nullptr;
+    const jsize length = env->GetArrayLength(samples);
+    jfloat *data = env->GetFloatArrayElements(samples, nullptr);
+    if (!data) return nullptr;
+    const char *events = tinyasr_session_push(session, data, static_cast<size_t>(length));
+    jstring result = events ? env->NewStringUTF(events) : nullptr;
+    env->ReleaseFloatArrayElements(samples, data, JNI_ABORT);
+    return result;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_ava_studio_feature_transcription_TinyAsrNative_finishSession(
+    JNIEnv *env, jobject, jlong sessionHandle) {
+    auto *session = reinterpret_cast<tinyasr_session *>(sessionHandle);
+    if (!session) return nullptr;
+    const char *events = tinyasr_session_finish(session);
+    return events ? env->NewStringUTF(events) : nullptr;
+}
+
+JNIEXPORT void JNICALL
+Java_com_ava_studio_feature_transcription_TinyAsrNative_freeSession(
+    JNIEnv *, jobject, jlong sessionHandle) {
+    tinyasr_session_free(reinterpret_cast<tinyasr_session *>(sessionHandle));
+}
+
 JNIEXPORT void JNICALL
 Java_com_ava_studio_feature_transcription_TinyAsrNative_freeFile(
     JNIEnv *, jobject, jlong fileHandle) {

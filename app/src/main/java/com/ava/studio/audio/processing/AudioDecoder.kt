@@ -57,61 +57,131 @@ class AudioDecoder @Inject constructor(
 
     // ---------- WAV ----------
 
+    /**
+     * Streams the WAV through: the file is NEVER read into RAM (a large WAV
+     * decoded with readBytes() caused real OOM crashes when opening the
+     * editor — root cause of the «ویرایش → بسته‌شدن برنامه» report). The
+     * per-sample conversion math is identical to the previous in-memory pass.
+     */
     private fun decodeWav(path: String, onProgress: (Float) -> Unit): Decoded {
         val input = File(path)
-        val bytes = input.readBytes()
-        // Parse RIFF chunks
-        var offset = 12 // skip RIFF header + WAVE
+        val totalBytes = input.length()
         var channels = 1
         var sampleRate = 44100
         var bitsPerSample = 16
-        var dataOffset = -1
         var dataLength = 0L
-        while (offset + 8 <= bytes.size) {
-            val chunkId = String(bytes, offset, 4, Charsets.US_ASCII)
-            val chunkSize = readIntLE(bytes, offset + 4)
-            if (chunkId == "fmt ") {
-                channels = readShortLE(bytes, offset + 10)
-                sampleRate = readIntLE(bytes, offset + 12)
-                bitsPerSample = readShortLE(bytes, offset + 22)
-            } else if (chunkId == "data") {
-                dataOffset = offset + 8
-                dataLength = if (chunkSize > 0) chunkSize.toLong() else (bytes.size - dataOffset).toLong()
+        var scanned = 0L
+        var result: Decoded? = null
+        BufferedInputStream(FileInputStream(input), 1 shl 16).use { raw ->
+            val riff = ByteArray(12)
+            readFully(raw, riff)
+            require(String(riff, 0, 4, Charsets.US_ASCII) == "RIFF") { "Invalid WAV file" }
+            scanned += 12
+            val chunkHeader = ByteArray(8)
+            var dataOffset = -1L
+            while (true) {
+                var got = 0
+                while (got < 8) {
+                    val n = raw.read(chunkHeader, got, 8 - got)
+                    if (n < 0) break
+                    got += n
+                }
+                if (got < 8) break
+                scanned += 8
+                val id = String(chunkHeader, 0, 4, Charsets.US_ASCII)
+                val size = readIntLE(chunkHeader, 4).toLong() and 0xFFFFFFFFL
+                if (id == "fmt " && size >= 16) {
+                    val fmt = ByteArray(size.toInt().coerceAtMost(64))
+                    readFully(raw, fmt)
+                    channels = readShortLE(fmt, 2)
+                    sampleRate = readIntLE(fmt, 4)
+                    bitsPerSample = readShortLE(fmt, 14)
+                    val consumed = fmt.size.toLong()
+                    if (size > consumed) skipFully(raw, size - consumed)
+                    scanned += size
+                } else if (id == "data") {
+                    dataOffset = scanned
+                    dataLength = if (size > 0) size else (totalBytes - scanned).coerceAtLeast(0)
+                    break
+                } else {
+                    skipFully(raw, size + (size % 2))
+                    scanned += size + (size % 2)
+                }
             }
-            offset += 8 + chunkSize + (chunkSize % 2)
-        }
-        require(dataOffset > 0) { "Invalid WAV file" }
+            require(dataOffset > 0) { "Invalid WAV file" }
 
-        val out = newTempPcm()
-        val stream = BufferedOutputStream(FileOutputStream(out), 1 shl 16)
-        var frames = 0L
-        val bytesPerSample = bitsPerSample / 8
-        val frameBytes = channels * bytesPerSample
-        val end = min(dataOffset + dataLength, bytes.size.toLong()).toInt()
-        var i = dataOffset
-        while (i + frameBytes <= end) {
-            for (c in 0 until channels) {
-                val sample = when (bitsPerSample) {
-                    8 -> ((bytes[i + c].toInt() - 128) shl 8)
-                    16 -> readShortLE(bytes, i + c * 2)
-                    24 -> bytes[i + c * 3].toInt() or
-                        (bytes[i + c * 3 + 1].toInt() shl 8) or
-                        (bytes[i + c * 3 + 2].toInt() shl 16)
-                    32 -> (readIntLE(bytes, i + c * 4) shr 16)
-                    else -> 0
-                }.toShort()
-                stream.write(sample.toInt() and 0xFF)
-                stream.write((sample.toInt() shr 8) and 0xFF)
+            val out = newTempPcm()
+            var frames = 0L
+            BufferedOutputStream(FileOutputStream(out), 1 shl 16).use { stream ->
+                val bytesPerSample = bitsPerSample / 8
+                val frameBytes = channels * bytesPerSample
+                require(frameBytes > 0) { "فرمت WAV پشتیبانی نمی‌شود." }
+                val blockFrames = 8192
+                val blockBuf = ByteArray(blockFrames * frameBytes)
+                var remaining = dataLength
+                while (remaining >= frameBytes) {
+                    val want = minOf(
+                        blockBuf.size.toLong(),
+                        remaining - (remaining % frameBytes)
+                    ).toInt()
+                    val read = raw.read(blockBuf, 0, want)
+                    if (read <= 0) break
+                    val aligned = read - (read % frameBytes)
+                    var i = 0
+                    while (i + frameBytes <= aligned) {
+                        for (c in 0 until channels) {
+                            val sample = when (bitsPerSample) {
+                                8 -> ((blockBuf[i + c].toInt() - 128) shl 8)
+                                16 -> readShortLE(blockBuf, i + c * 2)
+                                24 -> blockBuf[i + c * 3].toInt() or
+                                    (blockBuf[i + c * 3 + 1].toInt() shl 8) or
+                                    (blockBuf[i + c * 3 + 2].toInt() shl 16)
+                                32 -> (readIntLE(blockBuf, i + c * 4) shr 16)
+                                else -> 0
+                            }.toShort()
+                            stream.write(sample.toInt() and 0xFF)
+                            stream.write((sample.toInt() shr 8) and 0xFF)
+                        }
+                        i += frameBytes
+                        frames++
+                    }
+                    remaining -= read
+                    if (frames % (sampleRate * 5L) == 0L) {
+                        val done = (dataLength - remaining).toFloat().coerceAtLeast(1f)
+                        onProgress((done / dataLength.toFloat()).coerceIn(0f, 1f))
+                    }
+                }
             }
-            frames++
-            if (frames % (sampleRate * 5L) == 0L) {
-                onProgress((i - dataOffset).toFloat() / (end - dataOffset).toFloat())
-            }
-            i += frameBytes
+            // write stream fully closed before computing the waveform peaks
+            val peaks = peaksFromPcmFile(out, sampleRate, channels, frames, 1200)
+            onProgress(1f)
+            result = Decoded(out, sampleRate, channels, frames * 1000L / sampleRate, peaks)
         }
-        stream.close()
-        val peaks = peaksFromPcmFile(out, sampleRate, channels, frames, 1200)
-        return Decoded(out, sampleRate, channels, frames * 1000L / sampleRate, peaks)
+        return requireNotNull(result)
+    }
+
+    private fun readFully(stream: java.io.InputStream, buffer: ByteArray) {
+        var off = 0
+        while (off < buffer.size) {
+            val n = stream.read(buffer, off, buffer.size - off)
+            if (n < 0) break
+            off += n
+        }
+    }
+
+    private fun skipFully(stream: java.io.InputStream, count: Long) {
+        var remaining = count
+        val skipBuf = ByteArray(8192)
+        while (remaining > 0) {
+            val skipped = stream.skip(remaining)
+            if (skipped > 0) {
+                remaining -= skipped
+            } else {
+                val n = stream.read(skipBuf, 0, minOf(skipBuf.size.toLong(), remaining).toInt())
+                if (n < 0) break
+                remaining -= n
+            }
+        }
     }
 
     // ---------- MP3 / M4A via MediaCodec ----------

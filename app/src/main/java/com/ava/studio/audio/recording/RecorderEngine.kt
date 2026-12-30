@@ -182,6 +182,14 @@ class RecorderEngine @Inject constructor(
         return true
     }
 
+    /** Releases the old mic session and builds a fresh one (used by Resume recovery). */
+    private fun recreateAudioRecord(): Boolean {
+        runCatching { audioRecord?.stop() }
+        runCatching { audioRecord?.release() }
+        audioRecord = null
+        return prepareAudioRecord()
+    }
+
     private fun prepareEncoder(): Boolean {
         val file = fileManager.newTempFile(settings.format)
         encoder = try {
@@ -223,7 +231,19 @@ class RecorderEngine @Inject constructor(
                 val read = record.read(pcm, 0, pcm.size)
                 if (read <= 0) {
                     if (read < 0) {
-                        _error.value = "ورودی میکروفون قطع شد (کد $read)"
+                        // A broken mic session (e.g. after a long pause, routing
+                        // change or device invalidation) must NEVER delete the
+                        // already-encoded audio. Try to rebuild the session once;
+                        // if that fails, finalize what was recorded so far so the
+                        // user can save it — nothing is silently discarded.
+                        if (recreateAudioRecord() &&
+                            runCatching { audioRecord?.startRecording() }.isSuccess &&
+                            audioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING
+                        ) {
+                            continue // session rebuilt: keep recording the same case
+                        }
+                        _error.value = "ورودی میکروفون قطع شد؛ بخش ثبت‌شدهٔ ضبط ذخیره می‌شود."
+                        break
                     }
                     break
                 }
@@ -273,11 +293,40 @@ class RecorderEngine @Inject constructor(
             _error.value = "خطای موتور ضبط: ${t.message}"
         } finally {
             if (_error.value != null) {
-                // Broken session: clean everything up without producing a file
-                releaseResources(deleteTemp = true)
-                _state.value = RecordingState.Idle
+                // Broken session: keep every encoded byte, finalize a savable
+                // recording of what was captured, then reset to Idle. The temp
+                // file is only deleted by an explicit user cancel.
+                finalizeInterrupted()
             }
         }
+    }
+
+    /** Closes encoder + mic but PRESERVES the encoded audio as a savable result. */
+    private fun finalizeInterrupted() {
+        running = false
+        paused = false
+        releaseResources(deleteTemp = false)
+        val file = tempFile
+        tempFile = null
+        if (file != null && file.exists() && file.length() > 0L && totalFrames > 0L) {
+            _lastStopped.value = StoppedRecording(
+                tempPath = file.absolutePath,
+                suggestedTitle = autoTitle(),
+                durationMs = durationMs(),
+                fileSize = file.length(),
+                format = settings.format,
+                bitrateKbps = settings.bitrate.kbps,
+                sampleRateHz = sampleRateHz,
+                peaks = downsamplePeaks(fullPeaks, 600),
+                bookmarks = _liveBookmarks.value
+            )
+        } else {
+            file?.delete()
+        }
+        _state.value = RecordingState.Idle
+        _level.value = 0f
+        _bands.value = FloatArray(BAND_COUNT)
+        _livePeaks.value = emptyList()
     }
 
     private fun updateMonoWindow(pcm: ShortArray, frames: Int) {
@@ -303,11 +352,26 @@ class RecorderEngine @Inject constructor(
     }
 
     fun resume() {
-        if (_state.value is RecordingState.Paused) {
-            runCatching { audioRecord?.startRecording() }
-            paused = false
-            _state.value = RecordingState.Recording(durationMs())
+        val current = _state.value
+        if (current !is RecordingState.Paused) return
+        // After a LONG pause the mic session may have been invalidated by the
+        // system (routing change, focus loss). Verify and rebuild if needed —
+        // and never pretend to record when the session is dead.
+        val startOk = runCatching { audioRecord?.startRecording() }.isSuccess
+        val sessionAlive = startOk &&
+            audioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING
+        if (!sessionAlive) {
+            if (!recreateAudioRecord() ||
+                runCatching { audioRecord?.startRecording() }.isSuccess.not() ||
+                audioRecord?.recordingState != AudioRecord.RECORDSTATE_RECORDING
+            ) {
+                _error.value = "ادامهٔ ضبط ممکن نشد؛ میکروفون در دسترس نیست. ضبط فعلی قابل ذخیره است."
+                _state.value = RecordingState.Paused(durationMs())
+                return
+            }
         }
+        paused = false
+        _state.value = RecordingState.Recording(durationMs())
     }
 
     /** Stops and finalizes the real encoded file, producing a preview payload. */

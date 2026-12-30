@@ -15,6 +15,7 @@ import com.ava.studio.domain.model.Transcript
 import com.ava.studio.domain.repository.RecordingRepository
 import com.ava.studio.domain.repository.TranscriptRepository
 import com.ava.studio.domain.usecase.DeleteRecordingsUseCase
+import com.ava.studio.feature.transcription.TranscriptionOrchestrator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -37,6 +38,7 @@ class RecordingsViewModel @Inject constructor(
     private val transcriptRepository: TranscriptRepository,
     private val deleteRecordingsUseCase: DeleteRecordingsUseCase,
     private val fileManager: AudioFileManager,
+    private val orchestrator: TranscriptionOrchestrator,
     private val decoder: AudioDecoder
 ) : ViewModel() {
 
@@ -132,13 +134,26 @@ class RecordingsViewModel @Inject constructor(
 
     fun deleteSelected() {
         viewModelScope.launch {
+            val busy = _selection.value.firstOrNull { orchestrator.isRecordingBusy(it) }
+            if (busy != null) {
+                _message.value = "حذف ممکن نیست: تبدیل صوت به متن برای یکی از فایل‌ها در جریان است. ابتدا آن را لغو کنید."
+                return@launch
+            }
             deleteRecordingsUseCase(_selection.value.toList())
+            _message.value = "${_selection.value.size} فایل حذف شد"
             clearSelection()
         }
     }
 
     fun deleteOne(id: String) {
-        viewModelScope.launch { deleteRecordingsUseCase(listOf(id)) }
+        viewModelScope.launch {
+            if (orchestrator.isRecordingBusy(id)) {
+                _message.value = "حذف ممکن نیست: تبدیل صوت به متن این فایل در جریان است. ابتدا آن را لغو کنید."
+                return@launch
+            }
+            deleteRecordingsUseCase(listOf(id))
+            _message.value = "فایل و متن مرتبط آن حذف شد"
+        }
     }
 
     fun import(uri: Uri) {

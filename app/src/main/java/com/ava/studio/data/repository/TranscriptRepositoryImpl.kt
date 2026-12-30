@@ -37,8 +37,24 @@ class TranscriptRepositoryImpl @Inject constructor(
     override suspend fun insert(transcript: Transcript) =
         dao.upsertTranscript(transcript.toEntity())
 
+    override suspend fun updateTranscriptionResult(
+        id: String,
+        rawText: String,
+        segments: List<TranscriptSegment>,
+        status: TranscriptStatus
+    ) = dao.updateTranscriptResult(
+        id = id,
+        rawText = rawText,
+        segmentsJson = segmentsToJson(segments),
+        status = status.name,
+        now = System.currentTimeMillis()
+    )
+
     override suspend fun updateEditedText(id: String, text: String) =
         dao.updateTranscriptText(id, text, System.currentTimeMillis())
+
+    override suspend fun updateStatus(id: String, status: TranscriptStatus) =
+        dao.updateTranscriptStatus(id, status.name, System.currentTimeMillis())
 
     override suspend fun updateTitle(id: String, title: String) =
         dao.updateTranscriptTitle(id, title.trim().ifBlank { "" }, System.currentTimeMillis())
@@ -48,6 +64,13 @@ class TranscriptRepositoryImpl @Inject constructor(
 
     override suspend fun deleteAll(ids: List<String>) {
         if (ids.isNotEmpty()) dao.deleteTranscripts(ids)
+    }
+
+    override suspend fun idsForRecording(recordingId: String): List<String> =
+        dao.transcriptIdsForRecording(recordingId)
+
+    override suspend fun deleteForRecording(recordingId: String) {
+        dao.deleteTranscriptsForRecording(recordingId)
     }
 
     override suspend fun count(): Int = dao.countTranscripts()

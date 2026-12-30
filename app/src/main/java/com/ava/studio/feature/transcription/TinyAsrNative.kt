@@ -22,6 +22,19 @@ internal class TinyAsrNative {
     external fun finish(fileHandle: Long)
     external fun next(fileHandle: Long): String?
     external fun progress(fileHandle: Long): Float
+
+    /**
+     * Live session API: emits real-time JSON events
+     * [{"type":"partial","open":[...],"tail":[...]}, {"type":"commit","words":[...]},
+     *  {"type":"eou","at":s,"p":P}] so text appears while the user is still speaking.
+     */
+    external fun createSession(modelHandle: Long, language: String, beam: Int, lowCpu: Boolean): Long
+    /** Feeds 16 kHz mono samples; returns the events JSON array (or null when nothing new). */
+    external fun pushSession(sessionHandle: Long, samples: FloatArray): String?
+    /** Ends the audio; returns the final events (everything flushed). */
+    external fun finishSession(sessionHandle: Long): String?
+    external fun freeSession(sessionHandle: Long)
+
     external fun freeFile(fileHandle: Long)
     external fun freeModels(modelHandle: Long)
 }

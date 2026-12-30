@@ -47,6 +47,8 @@ enum class TranscriptStatus(val displayName: String) {
     PENDING("در صف پردازش"),
     PROCESSING("در حال پردازش"),
     READY("آماده"),
+    /** پردازش نیمه‌کاره متوقف شده؛ متن بخشهای تکمیل‌شده حفظ شده و قابل ادامه است. */
+    STOPPED("متوقف‌شده"),
     FAILED("ناموفق")
 }
 

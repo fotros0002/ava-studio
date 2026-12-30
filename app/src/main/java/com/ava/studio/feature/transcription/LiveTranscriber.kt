@@ -23,34 +23,45 @@ import javax.inject.Singleton
 import kotlin.math.max
 
 /**
- * Real-time dictation: taps the recorder's PCM stream, resamples to 16 kHz
- * mono floats and streams into the offline engine while the user speaks,
- * surfacing real engine sentences as partial text (Issue #7 §3).
+ * Real-time dictation on the engine's streaming SESSION API (Issue: live STT
+ * must show text while the user is still speaking).
+ *
+ * Why the session API and not the file API: the file transcriber only emits a
+ * piece when a sentence boundary (EOU pause / 3 s silence / 20 s cap) is
+ * reached, so continuous speech showed nothing for tens of seconds. The
+ * session API emits real JSON events on every 320 ms push:
+ *   {"type":"commit","words":[...]}  — final words, never change
+ *   {"type":"replace","words":[...]} — at finish: the whole text re-formatted
+ *   {"type":"partial","open":[...],"tail":[...]} — not-yet-final words
+ *   {"type":"eou","at":s,"p":P}      — diagnostics
+ * Host evidence (real Persian model + real speech): first partial ≈ 0.09 s.
  *
  * Honesty rules:
- * - The text comes only from the engine's streaming output — no synthetic words.
- * - The engine emits sentences at real boundaries (a pause ≥~0.24s, 3s of
- *   silence, or a 20s cap); the UI explains this instead of pretending.
- * - Audio overflow in the intake buffer drops the *oldest* audio and the loss
- *   is counted and surfaced — never silently discarded.
- * - On stop, the already-streamed sentences are preserved (next() is a pop
- *   iterator) and only the flushed tail is appended — nothing is lost.
+ * - Text comes only from engine events — no synthetic words.
+ * - Committed (final) and partial (temporary) text are kept separate and the
+ *   UI shows them distinctly.
+ * - Audio overflow in the intake buffer drops the *oldest* audio, counts the
+ *   loss and surfaces it — never silently discarded.
+ * - On stop, everything already committed is preserved; only the flushed tail
+ *   is appended.
  */
 @Singleton
 class LiveTranscriber @Inject constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext @Suppress("unused") context: Context,
     private val modelManager: TinyAsrModelManager
 ) : RecorderEngine.PcmListener {
 
     data class LiveState(
         val active: Boolean = false,
         val listening: Boolean = false,
-        /** متن جزئی واقعی — فقط از خروجی موتور؛ پیام آمادهسازی اینجا نمیآید. */
+        /** متن قطعی — از رویدادهای commit موتور؛ دیگر تغییر نمی‌کند. */
+        val committedText: String = "",
+        /** متن موقت — هنوز نهایی نشده (open + tail رویداد partial). */
         val partialText: String = "",
         val segmentCount: Int = 0,
-        /** پیام مرحلهٔ آمادهسازی (دانلود/بارگذاری) — جدا از متن، تا transcript آلوده نشود. */
+        /** پیام مرحلهٔ آمادهسازی (دانلود/بارگذاری) — جدا از متن. */
         val prepMessage: String? = null,
-        /** تعداد فریمهای صوتی که بهدلیل سرریز بافر از دست رفت (شفاف گزارش میشود). */
+        /** تعداد فریمهای صوتی که بهدلیل سرریز بافر از دست رفت. */
         val droppedFrames: Long = 0L,
         val error: String? = null
     )
@@ -65,7 +76,7 @@ class LiveTranscriber @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val engine = TinyAsrNative()
     private var modelHandle = 0L
-    private var fileHandle = 0L
+    private var sessionHandle = 0L
     private var workerJob: Job? = null
 
     /** PCM intake buffer: drop-oldest, never drop newest speech silently. */
@@ -81,11 +92,11 @@ class LiveTranscriber @Inject constructor(
     private var startedAtMs = 0L
 
     private companion object {
-        /** فاصلهٔ poll موتور — هر یک ثانیه (توجیه در workerLoop). */
-        const val POLL_INTERVAL_MS = 1_000L
+        /** قابله‌های موتور با هر push پردازش می‌شوند؛ polling جدا لازم نیست. */
+        const val IDLE_DELAY_MS = 50L
     }
 
-    /** Real timestamped segments emitted during streaming (kept for the final transcript). */
+    /** Real timestamped segments emitted by commit events (kept for the final transcript). */
     private val sessionSegments = mutableListOf<TranscriptSegment>()
 
     private val state = MutableStateFlow(LiveState())
@@ -147,8 +158,8 @@ class LiveTranscriber @Inject constructor(
                 )
             }
             check(modelHandle != 0L) { "بارگذاری بسته تشخیص گفتار ناموفق بود." }
-            fileHandle = engine.createFile(modelHandle, "fa", 4)
-            check(fileHandle != 0L) { "ساخت نشست تبدیل زنده ناموفق بود." }
+            sessionHandle = engine.createSession(modelHandle, "fa", 4, lowCpu = false)
+            check(sessionHandle != 0L) { "ساخت نشست تبدیل زنده ناموفق بود." }
             state.value = LiveState(active = true, listening = true)
             workerJob = scope.launch { workerLoop() }
             return true
@@ -162,9 +173,9 @@ class LiveTranscriber @Inject constructor(
     }
 
     /**
-     * Stops streaming and produces the final transcript. The sentences already
-     * streamed (shown as partial text) are preserved; only the flushed tail is
-     * appended, because the engine's next() is a pop iterator.
+     * Stops streaming and produces the final transcript. Everything already
+     * committed is preserved; finish events (including a full re-formatting
+     * replace) are applied on top.
      */
     suspend fun stop(): FinalLiveResult? = withContext(Dispatchers.Default) {
         if (!state.value.active) return@withContext null
@@ -173,19 +184,14 @@ class LiveTranscriber @Inject constructor(
         try {
             // Drain what is still queued before finishing the engine session.
             drainQueue()
-            engine.finish(fileHandle)
-            // Keep everything streamed so far; append only the flushed tail.
-            val text = StringBuilder(state.value.partialText)
-            val segments = mutableListOf<TranscriptSegment>()
-            segments.addAll(sessionSegments)
-            while (true) {
-                val json = engine.next(fileHandle) ?: break
-                segments.addAll(parseSegments(json, text))
-            }
+            finishSessionEvents(engine.finishSession(sessionHandle))
             val durationMs = framesReceived.get() * 1000L / max(1, sourceSampleRate)
             val inferenceMs = startedAtMs.takeIf { it > 0 }?.let { System.currentTimeMillis() - it } ?: 0L
+            val (committed, segments) = synchronized(sessionSegments) {
+                Pair(committedSnapshot(), sessionSegments.toList())
+            }
             FinalLiveResult(
-                text = text.toString().trim(),
+                text = committed,
                 segments = segments,
                 durationMs = durationMs,
                 inferenceMs = inferenceMs
@@ -213,42 +219,31 @@ class LiveTranscriber @Inject constructor(
         freeHandles()
         queue.clear()
         queueFrames.set(0L)
-        sessionSegments.clear()
+        synchronized(sessionSegments) { sessionSegments.clear() }
     }
 
     private fun freeHandles() {
-        if (fileHandle != 0L) runCatching { engine.freeFile(fileHandle) }
+        if (sessionHandle != 0L) runCatching { engine.freeSession(sessionHandle) }
         if (modelHandle != 0L) runCatching { engine.freeModels(modelHandle) }
-        fileHandle = 0L
+        sessionHandle = 0L
         modelHandle = 0L
     }
 
     private suspend fun workerLoop() {
-        // Poll the engine at most ~once per second, INDEPENDENTLY of chunk
-        // flow. Two real failure modes fixed here (both reproduced):
-        // 1) per-chunk polling during the VAD warm-up window triggers the
-        //    engine's pure-silence discard — its read position jumps over
-        //    audio the VAD has not classified yet and speech onsets are lost
-        //    (host evidence: first 2.8 s of a fixture dropped);
-        // 2) polling only when a chunk was processed stops the poll entirely
-        //    once the intake queue drains (audio pushed faster than real
-        //    time, or after the mic pauses), so a sentence boundary reached
-        //    mid-stream was never pulled out of the engine (CI evidence).
-        var lastPollMs = startedAtMs
+        // The session API returns its events directly from every push, so the
+        // loop only drains the intake queue; no polling clock is needed.
         while (currentCoroutineContext().isActive) {
             val chunk = queue.poll()
-            if (chunk != null) processChunk(chunk)
-            val now = System.currentTimeMillis()
-            if (now - lastPollMs >= POLL_INTERVAL_MS) {
-                lastPollMs = now
-                drainEngineSegments()
+            if (chunk != null) {
+                processChunk(chunk)
+            } else {
+                kotlinx.coroutines.delay(IDLE_DELAY_MS)
             }
-            if (chunk == null) kotlinx.coroutines.delay(50)
         }
     }
 
     private fun processChunk(chunk: ShortArray) {
-        if (fileHandle == 0L) return // session already freed (cancel/stop race guard)
+        if (sessionHandle == 0L) return // session already freed (cancel/stop race guard)
         val channels = max(1, sourceChannels)
         val frames = chunk.size / channels
         val batch = FloatArray(8_000)
@@ -263,14 +258,20 @@ class LiveTranscriber @Inject constructor(
             phase += 16_000L
             while (phase >= sourceSampleRate) {
                 if (batchSize == batch.size) {
-                    engine.push(fileHandle, batch.copyOf(batchSize))
+                    pushBatch(batch.copyOf(batchSize))
                     batchSize = 0
                 }
                 batch[batchSize++] = mono
                 phase -= sourceSampleRate
             }
         }
-        if (batchSize > 0) engine.push(fileHandle, batch.copyOf(batchSize))
+        if (batchSize > 0) pushBatch(batch.copyOf(batchSize))
+    }
+
+    /** Feeds one batch into the session and applies the returned events. */
+    private fun pushBatch(samples: FloatArray) {
+        val events = engine.pushSession(sessionHandle, samples) ?: return
+        applyEvents(events)
     }
 
     private suspend fun drainQueue() {
@@ -278,43 +279,90 @@ class LiveTranscriber @Inject constructor(
             val chunk = queue.poll() ?: break
             processChunk(chunk)
         }
-        drainEngineSegments()
     }
 
-    private suspend fun drainEngineSegments() {
-        if (fileHandle == 0L) return // session already freed (cancel/stop race guard)
-        while (true) {
-            val json = engine.next(fileHandle) ?: break
-            val text = StringBuilder(state.value.partialText)
-            val added = parseSegments(json, text)
-            sessionSegments.addAll(added)
-            state.value = state.value.copy(
-                partialText = text.toString().trim(),
-                segmentCount = sessionSegments.size
-            )
-        }
+    private fun finishSessionEvents(events: String?) {
+        if (events != null) applyEvents(events)
     }
 
-    /** Parses engine segment JSON into real timestamped segments, appending words to [text]. */
-    private fun parseSegments(json: String, text: StringBuilder): List<TranscriptSegment> {
-        val out = mutableListOf<TranscriptSegment>()
+    // ---- event parsing ----
+
+    private fun applyEvents(json: String) {
         runCatching {
             val array = org.json.JSONArray(json)
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
-                val word = item.optString("text")
-                if (word.isBlank()) continue
-                val startSec = item.optDouble("start", Double.NaN)
-                val endSec = item.optDouble("end", Double.NaN)
-                if (!startSec.isNaN() && !endSec.isNaN()) {
-                    val startMs = (startSec * 1000).toLong().coerceAtLeast(0)
-                    val endMs = (endSec * 1000).toLong().coerceAtLeast(startMs)
-                    out.add(TranscriptSegment(word, startMs, endMs))
+                when (item.optString("type")) {
+                    "commit" -> {
+                        val words = item.optJSONArray("words") ?: continue
+                        val (text, segments) = wordsToText(words)
+                        if (text.isNotBlank()) {
+                            synchronized(sessionSegments) {
+                                sessionSegments.addAll(segments)
+                                val newText = joinCommitted(committedSnapshot(), text)
+                                state.value = state.value.copy(
+                                    committedText = newText,
+                                    partialText = "",
+                                    segmentCount = sessionSegments.size
+                                )
+                            }
+                        }
+                    }
+                    "replace" -> {
+                        val words = item.optJSONArray("words") ?: continue
+                        val (text, segments) = wordsToText(words)
+                        synchronized(sessionSegments) {
+                            sessionSegments.clear()
+                            sessionSegments.addAll(segments)
+                            state.value = state.value.copy(
+                                committedText = text,
+                                partialText = "",
+                                segmentCount = sessionSegments.size
+                            )
+                        }
+                    }
+                    "partial" -> {
+                        val open = item.optJSONArray("open")
+                        val tail = item.optJSONArray("tail")
+                        val openText = open?.let { wordsToText(it).first } ?: ""
+                        val tailText = tail?.let { wordsToText(it).first } ?: ""
+                        val partial = listOf(openText, tailText).filter { it.isNotBlank() }
+                            .joinToString(" ")
+                        state.value = state.value.copy(partialText = partial)
+                    }
+                    // "eou": diagnostics only — no UI change.
                 }
-                if (text.isNotEmpty() && !word.startsWith("\n")) text.append(' ')
-                text.append(word)
             }
         }
-        return out
+    }
+
+    /** Joins a committed chunk onto the committed text with the engine's spacing rules. */
+    private fun joinCommitted(current: String, addition: String): String {
+        if (current.isBlank()) return addition
+        if (addition.startsWith("\n")) return current + addition
+        return "$current $addition"
+    }
+
+    private fun committedSnapshot(): String = state.value.committedText
+
+    /** Converts the event's word array into joined text + real timestamped segments. */
+    private fun wordsToText(words: org.json.JSONArray): Pair<String, List<TranscriptSegment>> {
+        val text = StringBuilder()
+        val segments = mutableListOf<TranscriptSegment>()
+        for (i in 0 until words.length()) {
+            val item = words.optJSONObject(i) ?: continue
+            val word = item.optString("text")
+            if (word.isBlank()) continue
+            val startSec = item.optDouble("start", Double.NaN)
+            val endSec = item.optDouble("end", Double.NaN)
+            if (!startSec.isNaN() && !endSec.isNaN()) {
+                val startMs = (startSec * 1000).toLong().coerceAtLeast(0)
+                val endMs = (endSec * 1000).toLong().coerceAtLeast(startMs)
+                segments.add(TranscriptSegment(word, startMs, endMs))
+            }
+            if (text.isNotEmpty() && !word.startsWith("\n")) text.append(' ')
+            text.append(word)
+        }
+        return Pair(text.toString(), segments)
     }
 }

@@ -5,15 +5,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -52,16 +52,22 @@ import com.ava.studio.feature.transcription.TranscriptionScreen
 import com.ava.studio.feature.transcripts.TranscriptsScreen
 
 enum class TopLevelDest(
+    /** Destination route pattern — used for selection matching. */
     val route: String,
+    /** Route actually navigated to (base form, no placeholders). */
+    val navigateRoute: String,
     val label: String,
     val icon: ImageVector,
     val activeIcon: ImageVector
 ) {
-    DASHBOARD("dashboard", "خانه", Icons.Outlined.Home, Icons.Filled.Home),
-    RECORD("record", "ضبط", Icons.Outlined.Mic, Icons.Filled.Mic),
-    FILES("files", "فایل‌ها", Icons.Outlined.Folder, Icons.Filled.Folder),
-    EDITOR("editor", "ویرایش", Icons.Outlined.ContentCut, Icons.Filled.ContentCut),
-    MORE("more", "بیشتر", Icons.Outlined.MoreHoriz, Icons.Filled.MoreHoriz)
+    DASHBOARD("dashboard", "dashboard", "خانه", Icons.Outlined.Home, Icons.Filled.Home),
+    RECORD("record", "record", "ضبط", Icons.Outlined.Mic, Icons.Filled.Mic),
+    FILES("files", "files", "فایل‌ها", Icons.Outlined.Folder, Icons.Filled.Folder),
+    TRANSCRIBE(
+        "transcription?rid={rid}", "transcription", "تبدیل صوت به متن",
+        Icons.Outlined.GraphicEq, Icons.Filled.GraphicEq
+    ),
+    MORE("more", "more", "بیشتر", Icons.Outlined.MoreHoriz, Icons.Filled.MoreHoriz)
 }
 
 private val topLevelRoutes = TopLevelDest.entries.map { it.route }.toSet()
@@ -112,7 +118,7 @@ private fun AvaBottomBar(navController: NavHostController, currentRoute: String?
             NavigationBarItem(
                 selected = selected,
                 onClick = {
-                    navController.navigate(dest.route) {
+                    navController.navigate(dest.navigateRoute) {
                         popUpTo(TopLevelDest.DASHBOARD.route) { saveState = true }
                         launchSingleTop = true
                         restoreState = true
@@ -151,7 +157,7 @@ private fun AvaRail(navController: NavHostController, currentRoute: String?, mod
                 NavigationRailItem(
                     selected = selected,
                     onClick = {
-                        navController.navigate(dest.route) {
+                        navController.navigate(dest.navigateRoute) {
                             popUpTo(TopLevelDest.DASHBOARD.route) { saveState = true }
                             launchSingleTop = true
                             restoreState = true

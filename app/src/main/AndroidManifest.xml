@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -46,6 +47,13 @@
             android:name=".audio.recording.RecordingService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- File-transcription foreground service (dataSync type): keeps long
+             transcriptions running with the screen closed or the app away. -->
+        <service
+            android:name=".feature.transcription.TranscriptionService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- Playback / MediaSession service -->
         <service

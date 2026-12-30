@@ -158,6 +158,30 @@ interface AvaDao {
     @Query("UPDATE transcripts SET editedText = :text, updatedAt = :now WHERE id = :id")
     suspend fun updateTranscriptText(id: String, text: String, now: Long)
 
+    /** ذخیرهٔ تدریجی/نهایی خروجی موتور (پایپ‌لاین تبدیل). */
+    @Query(
+        "UPDATE transcripts SET rawText = :rawText, segmentsJson = :segmentsJson, " +
+            "status = :status, updatedAt = :now WHERE id = :id"
+    )
+    suspend fun updateTranscriptResult(
+        id: String,
+        rawText: String,
+        segmentsJson: String,
+        status: String,
+        now: Long
+    )
+
+    /** متنهای مرتبط با یک ضبط — برای حذف کنترل‌شده و جلوگیری از رکورد یتیم. */
+    @Query("SELECT id FROM transcripts WHERE recordingId = :recordingId")
+    suspend fun transcriptIdsForRecording(recordingId: String): List<String>
+
+    /** فقط تغییر وضعیت (بدون دست‌زدن به متن/قطعات ذخیره‌شده). */
+    @Query("UPDATE transcripts SET status = :status, updatedAt = :now WHERE id = :id")
+    suspend fun updateTranscriptStatus(id: String, status: String, now: Long)
+
+    @Query("DELETE FROM transcripts WHERE recordingId = :recordingId")
+    suspend fun deleteTranscriptsForRecording(recordingId: String)
+
     @Query("UPDATE transcripts SET title = :title, updatedAt = :now WHERE id = :id")
     suspend fun updateTranscriptTitle(id: String, title: String, now: Long)
 

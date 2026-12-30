@@ -61,6 +61,7 @@ fun TranscriptsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val colors = avaColors()
     var confirmDelete by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<com.ava.studio.domain.model.Transcript?>(null) }
 
     Column(
         Modifier.fillMaxSize().padding(16.dp),
@@ -119,7 +120,8 @@ fun TranscriptsScreen(
                         selected = transcript.id in state.selection,
                         onToggleSelect = { viewModel.toggleSelection(transcript.id) },
                         onOpen = { onOpenEditor(transcript.id) },
-                        onExport = { onOpenExport(transcript.id) }
+                        onExport = { onOpenExport(transcript.id) },
+                        onDelete = { deleteTarget = transcript }
                     )
                 }
             }
@@ -146,6 +148,21 @@ fun TranscriptsScreen(
             }
         )
     }
+
+    // حذف تکی متن با تأیید جداگانه — حذف متن هرگز فایل صوتی را حذف نمی‌کند
+    deleteTarget?.let { transcript ->
+        ConfirmDialog(
+            title = "حذف این متن؟",
+            message = "«${transcript.title}» از آرشیو متون حذف می‌شود. فایل صوتی اصلی حذف نمی‌شود.",
+            confirmLabel = "حذف متن",
+            destructive = true,
+            onConfirm = {
+                deleteTarget = null
+                viewModel.deleteOne(transcript.id)
+            },
+            onDismiss = { deleteTarget = null }
+        )
+    }
 }
 
 @Composable
@@ -155,7 +172,8 @@ private fun TranscriptRow(
     selected: Boolean,
     onToggleSelect: () -> Unit,
     onOpen: () -> Unit,
-    onExport: () -> Unit
+    onExport: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val colors = avaColors()
     PanelCard {
@@ -203,6 +221,9 @@ private fun TranscriptRow(
                 }
                 IconButton(onClick = onExport) {
                     Icon(Icons.Rounded.IosShare, contentDescription = "خروجی", tint = colors.muted)
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Rounded.Delete, contentDescription = "حذف متن", tint = colors.muted)
                 }
             }
         }

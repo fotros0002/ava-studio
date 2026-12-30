@@ -311,7 +311,7 @@ fun RecordingsScreen(
     if (showDeleteConfirm) {
         ConfirmDialog(
             title = "حذف گروهی",
-            message = "${selection.size} فایل به‌همراه نشانک‌هایشان حذف می‌شوند. ادامه می‌دهید؟",
+            message = "${selection.size} فایل به‌همراه متن‌های مرتبط و نشانک‌هایشان حذف می‌شوند. ادامه می‌دهید؟",
             confirmLabel = "حذف",
             destructive = true,
             onConfirm = {
@@ -325,7 +325,7 @@ fun RecordingsScreen(
     deleteTarget?.let { rec ->
         ConfirmDialog(
             title = "حذف فایل",
-            message = "«${rec.title}» برای همیشه حذف می‌شود.",
+            message = "«${rec.title}» به‌همراه فایل صوتی و متن مرتبط آن برای همیشه حذف می‌شود.",
             confirmLabel = "حذف",
             destructive = true,
             onConfirm = {

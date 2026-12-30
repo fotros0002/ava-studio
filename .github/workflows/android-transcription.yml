@@ -150,7 +150,12 @@ jobs:
           api-level: 30
           target: google_apis
           arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          # Audio is NOT disabled: the recorder acceptance tests (T15/T16
+          # Pause/Resume with a real AudioRecord stream) need the emulator's
+          # guest audio HAL. On CI runners the host has no sound card, so the
+          # emulator uses its null audio backend — AudioRecord works and
+          # delivers silence, which is exactly what a state-machine test needs.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
           disable-animations: true
           # The runner executes `script:` line-by-line (each line its own sh -c),
           # so ALL control flow lives in this committed script invoked once.

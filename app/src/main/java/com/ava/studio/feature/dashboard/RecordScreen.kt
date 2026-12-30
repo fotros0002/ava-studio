@@ -108,7 +108,8 @@ fun RecordScreen(
                     !liveState.active -> "در انتظار شروع تبدیل…"
                     !liveState.listening -> "در حال آماده‌سازی…"
                     recordingState is RecordingState.Recording ->
-                        if (liveState.partialText.isBlank()) "در حال شنیدن… متن پس از پایان هر جمله ظاهر می‌شود"
+                        if (liveState.committedText.isBlank() && liveState.partialText.isBlank())
+                            "در حال شنیدن… متن حین صحبت‌کردن ظاهر می‌شود"
                         else "در حال شنیدن…"
                     recordingState is RecordingState.Paused -> "مکث"
                     else -> "برای شروع، ضبط را آغاز کنید"
@@ -119,17 +120,27 @@ fun RecordScreen(
                     color = if (liveState.error != null) MaterialTheme.colorScheme.error else colors.cyan,
                     modifier = Modifier.padding(top = 6.dp)
                 )
-                if (liveState.partialText.isNotBlank()) {
+                // متن قطعی (commit) — نهایی و ذخیره‌شونده
+                if (liveState.committedText.isNotBlank()) {
                     Text(
-                        liveState.partialText,
+                        liveState.committedText,
                         style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Rtl),
                         color = colors.text,
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                     )
                 }
+                // متن موقت (partial) — همچنان در حال تغییر؛ با ظاهر کم‌رنگ مشخص می‌شود
+                if (liveState.partialText.isNotBlank()) {
+                    Text(
+                        "در حال تشخیص: ${liveState.partialText}",
+                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Rtl),
+                        color = colors.muted,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    )
+                }
                 if (liveState.segmentCount > 0) {
                     Text(
-                        "${liveState.segmentCount} قطعه دریافت شد",
+                        "${liveState.segmentCount} واژه قطعی دریافت شد",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.muted,
                         modifier = Modifier.padding(top = 6.dp)
