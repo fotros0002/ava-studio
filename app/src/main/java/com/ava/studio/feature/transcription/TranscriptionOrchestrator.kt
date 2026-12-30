@@ -212,12 +212,16 @@ class TranscriptionOrchestrator @Inject constructor(
     private fun launchTask(block: suspend () -> Unit) {
         if (_state.value.phase !in setOf(Phase.IDLE, Phase.COMPLETED, Phase.FAILED, Phase.CANCELLED, Phase.STOPPED)) return
         job?.cancel()
+        // Reset the state SYNCHRONOUSLY on the caller's thread: every observer
+        // (UI and tests) must see QUEUED immediately after start/resume, never
+        // a stale terminal phase (CI round 4 race: the caller saw CANCELLED
+        // because the reset used to happen inside the coroutine).
+        _state.value = TaskState(
+            phase = Phase.QUEUED,
+            statusText = "در صف پردازش…",
+            startedAtMs = System.currentTimeMillis()
+        )
         job = scope.launch {
-            _state.value = TaskState(
-                phase = Phase.QUEUED,
-                statusText = "در صف پردازش…",
-                startedAtMs = System.currentTimeMillis()
-            )
             try {
                 block()
             } catch (error: CancellationException) {

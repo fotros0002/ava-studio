@@ -152,7 +152,7 @@ fun TranscriptionScreen(
                 PanelCard {
                     Text(task.statusText, color = colors.text)
                     // انیمیشن متصل به وضعیت واقعی پردازش
-                    TranscriptionAnimation(
+                    TranscriptionSvgAnimation(
                         phase = task.phase,
                         progress = task.progress,
                         modifier = Modifier.padding(vertical = 8.dp)
