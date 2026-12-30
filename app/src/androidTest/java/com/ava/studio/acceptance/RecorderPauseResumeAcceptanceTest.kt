@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ava.studio.audio.recording.RecorderEngine
 import com.ava.studio.data.files.AudioFileManager
+import com.ava.studio.domain.model.RecordSettings
 import com.ava.studio.domain.model.RecordingState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -54,7 +55,7 @@ class RecorderPauseResumeAcceptanceTest {
     /** T15: pause excludes the paused interval; resume continues the same case. */
     @Test
     fun t15_pauseResumeContinuesSameCaseWithoutLosingAudio(): Unit = runBlocking {
-        assertTrue("recording must start with mic permission", engine.start())
+        assertTrue("recording must start with mic permission", engine.start(RecordSettings()))
 
         val beforePause = awaitElapsed(minMs = 2_500, timeoutMs = 10_000)
         assertTrue("must record ≥2.5 s before pausing (got $beforePause)", beforePause >= 2_500)
@@ -98,7 +99,7 @@ class RecorderPauseResumeAcceptanceTest {
     /** T16: stop finalizes the case; a new start produces a NEW file, not an overwrite. */
     @Test
     fun t16_stopThenStartCreatesNewCase(): Unit = runBlocking {
-        assertTrue(engine.start())
+        assertTrue(engine.start(RecordSettings()))
         val first = awaitElapsed(minMs = 1_200, timeoutMs = 10_000)
         assertTrue("first case must record ≥1.2 s (got $first)", first >= 1_200)
         val stopped1 = engine.stop()
@@ -106,7 +107,7 @@ class RecorderPauseResumeAcceptanceTest {
         val path1 = stopped1!!.tempPath
         assertTrue("first case file must exist", File(path1).exists())
 
-        assertTrue("second start must create a new case", engine.start())
+        assertTrue("second start must create a new case", engine.start(RecordSettings()))
         val second = awaitElapsed(minMs = 1_200, timeoutMs = 10_000)
         assertTrue(second >= 1_200)
         val stopped2 = engine.stop()
