@@ -1,10 +1,7 @@
 package com.ava.studio.core.security
 
-import net.i2p.crypto.ed25519.EdDSAEngine
-import net.i2p.crypto.ed25519.EdDSAPublicKey
-import net.i2p.crypto.ed25519.spec.EdDSANamedCurveTable
-import net.i2p.crypto.ed25519.spec.EdDSAPublicKeySpec
-import java.security.MessageDigest
+import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
+import org.bouncycastle.crypto.signers.Ed25519Signer
 import java.util.Base64
 
 /**
@@ -12,12 +9,11 @@ import java.util.Base64
  * docs/integration/OFFLINE_LICENSE_FLOW.md و docs/integration/API_CONTRACT.md §2.6.
  *
  * - ورودی verification، «بایت‌های کانونیکال payload» است؛ اپ هیچ‌گاه payload را
- *   بازنویسی/بازسازی نمی‌کند (هر بازنویسی امضا را باطل می‌کند و از فیلد
- *   `payload` پاسخ سرور به‌صورت خام استفاده می‌شود).
- * - کلید عمومی هم از پاسخ lease می‌آید و هم (برای استقلال) در build embed است؛
- *   تطابق دو کلید توسط [validateAndBind] چک می‌شود.
- * - پیاده‌سازی: ed25519-java (MIT، clean-room str4d) — خالص‌جاوا تا روی همهٔ
- *   ABIها و روی JVM (تست) کار کند؛ libsodium نیتیوی برای این عملیات لازم نیست.
+ *   بازنویسی/بازسازی نمی‌کند (هر بازنویسی امضا را باطل می‌کند و فیلد `payload`
+ *   پاسخ سرور به‌صورت خام استفاده می‌شود).
+ * - کلید عمومی هم از پاسخ lease می‌آید و هم (برای استقلال) در build embed است.
+ * - پیاده‌سازی: BouncyCastle Ed25519Signer (خالص‌جاوا؛ روی همهٔ ABIها و روی
+ *   JVM تست‌ها کار می‌کند) — پیاده‌سازی معتبر و مستقل از libsodium نیتیو.
  */
 object OfflineLeaseVerifier {
 
@@ -35,15 +31,14 @@ object OfflineLeaseVerifier {
     /** همان تأیید با بایت‌ها — در تست‌ها هم استفاده می‌شود. */
     fun verifyBytes(payload: ByteArray, signature: ByteArray, publicKey: ByteArray): Boolean =
         runCatching {
-            val spec = EdDSANamedCurveTable.getByName(EdDSANamedCurveTable.ED_25519)
-            val pubKey = EdDSAPublicKey(EdDSAPublicKeySpec(publicKey, spec))
-            val engine = EdDSAEngine(MessageDigest.getInstance("SHA-512"))
-            engine.initVerify(pubKey)
-            engine.update(payload)
-            engine.verify(signature)
+            if (publicKey.size != 32 || signature.size != 64) return@runCatching false
+            val verifier = Ed25519Signer()
+            verifier.init(false, Ed25519PublicKeyParameters(publicKey, 0))
+            verifier.update(payload, 0, payload.size)
+            verifier.verifySignature(signature)
         }.getOrDefault(false)
 
-    /** توصیهٔ صریح سرور: الگوریتم باید Ed25519 باشد. */
+    /** قرارداد صریح سرور: الگوریتم باید Ed25519 باشد. */
     fun isSupportedAlgorithm(algorithm: String): Boolean =
         algorithm.equals("Ed25519", ignoreCase = true)
 }

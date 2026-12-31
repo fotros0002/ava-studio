@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.ava.studio.di.AvaFilesDir
+import com.ava.studio.core.security.SessionManager
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -165,7 +166,12 @@ class ApiClient @Inject constructor(
                         ?.let { runCatching { it.jsonObject["replay"]?.jsonPrimitive?.booleanOrNull }.getOrNull() }
                         ?: false
                     val decoded = json.decodeFromJsonElement(deserializer, dataEl ?: JsonNull)
-                    ApiOutcome.Success(decoded, meta?.requestId ?: requestId, replay)
+                    ApiOutcome.Success(
+                        decoded,
+                        meta?.requestId ?: requestId,
+                        replay,
+                        meta?.root?.get("meta")?.let { runCatching { it.jsonObject }.getOrNull() }
+                    )
                 } else {
                     val error = errorFromEnvelope(res.code, meta)
                         ?: ApiError(res.code, null, fallbackMessage(res.code), requestId)

@@ -65,8 +65,8 @@ class ApiService @Inject constructor(
 
     suspend fun wallet(): ApiOutcome<WalletDto> = client.call<WalletDto>("GET", "/api/v1/wallet")
 
-    suspend fun transactions(page: Int = 1, perPage: Int = 20): ApiOutcome<TransactionListResponse> =
-        client.call<TransactionListResponse>("GET", "/api/v1/wallet/transactions?page=$page&per_page=$perPage")
+    suspend fun transactions(page: Int = 1, perPage: Int = 20): ApiOutcome<List<WalletTransactionDto>> =
+        client.call<List<WalletTransactionDto>>("GET", "/api/v1/wallet/transactions?page=$page&per_page=$perPage")
 
     suspend fun plans(): ApiOutcome<List<PlanDto>> = client.call<List<PlanDto>>("GET", "/api/v1/plans", auth = false)
 
@@ -108,8 +108,8 @@ class ApiService @Inject constructor(
 
     suspend fun orders(): ApiOutcome<List<OrderResponse>> = client.call<List<OrderResponse>>("GET", "/api/v1/orders")
 
-    suspend fun paymentsHistory(page: Int = 1, perPage: Int = 20): ApiOutcome<TransactionListResponse> =
-        client.call<TransactionListResponse>("GET", "/api/v1/payments/history?page=$page&per_page=$perPage")
+    suspend fun paymentsHistory(page: Int = 1, perPage: Int = 20): ApiOutcome<List<WalletTransactionDto>> =
+        client.call<List<WalletTransactionDto>>("GET", "/api/v1/payments/history?page=$page&per_page=$perPage")
 
     // ───────────── Offline lease ─────────────
 

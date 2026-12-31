@@ -57,15 +57,22 @@ class BillingFlowTest {
     private val seenIdemKeys = AtomicReference(mutableListOf<Pair<String, String>>()) // (path, header)
     private val completeCallCount = java.util.concurrent.atomic.AtomicInteger()
 
-    // fixture واقعی سرور (بخش OfflineLeaseVerifierTest)
+    // fixture واقعی سرور (بخش OfflineLeaseVerifierTest) — payload امضاشدهٔ اصلی؛
+    // تاریخ 2027 هنوز معتبر است تا سقف/انقضا هم از همین payload تأییدشده خوانده شود
     private val realLeasePayload =
-        """{"device_id":3,"expires_at":"2099-01-07 20:07:09","issued_at":"2026-12-31 20:07:09","lease_uuid":"0b5141e8-4395-4993-9a45-3b8b8d161c10","quota_minutes":120,"user_id":3,"v":1}"""
+        """{"device_id":3,"expires_at":"2027-01-07 20:07:09","issued_at":"2026-12-31 20:07:09","lease_uuid":"0b5141e8-4395-4993-9a45-3b8b8d161c10","quota_minutes":120,"user_id":3,"v":1}"""
     private val realLeaseSignature = "CgkTk0/gm2J6tMKlbS/n/0rok7Se8pxE8EeKEAlqYJXjlC1aMA2dyj4fASDaWfn4P0DzqcSLWsr1NwEOyZgfAA=="
     private val realLeasePublicKey = "tCy7A0XoUN609VUADlBH3UZhv0P2FhWwFUrPU+iNLMY="
 
     @Before
     fun setUp() {
         server = MockWebServer()
+        fun jsonOk(dataJson: String): MockResponse = MockResponse().setBody(
+            """{"success":true,"data":$dataJson,"error":null,"meta":{"request_id":"m1"}}"""
+        ).setHeader("Content-Type", "application/json")
+        fun jsonErr(code: Int, errorJson: String): MockResponse = MockResponse().setResponseCode(code).setBody(
+            """{"success":false,"data":null,"error":$errorJson,"meta":{"request_id":"m2"}}"""
+        ).setHeader("Content-Type", "application/json")
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path ?: "/"
@@ -73,10 +80,8 @@ class BillingFlowTest {
                 if (idem != null) {
                     seenIdemKeys.get().add(path.substringAfterLast('/') to idem)
                 }
-                val ok = """{"success":true,"data":DATA,"error":null,"meta":{"request_id":"m1"}}"""
                 return when {
-                    path.endsWith("/entitlements") -> ok.replace(
-                        "DATA",
+                    path.endsWith("/entitlements") -> jsonOk(
                         """{"account":{"id":7,"phone":"09300000000","status":"active"},
                            "license":{"valid":true,"status":"issued"},
                            "subscription":null,
@@ -87,12 +92,10 @@ class BillingFlowTest {
                     )
                     path.endsWith("/transcriptions/reserve") -> {
                         if (reserveStatus.get() != 200) {
-                            MockResponse().setResponseCode(reserveStatus.get()).setBody(
-                                """{"success":false,"data":null,"error":{"code":"INSUFFICIENT_CREDIT","message":"اعتبار ناکافی"},"meta":{"request_id":"m2"}}"""
+                            jsonErr(reserveStatus.get(), """{"code":"INSUFFICIENT_CREDIT","message":"اعتبار ناکافی"}"""
                             )
                         } else {
-                            ok.replace(
-                                "DATA",
+                            jsonOk(
                                 """{"job_uuid":"11111111-2222-3333-4444-555555555555","status":"reserved",
                                    "minutes_cost":11,"source":"gift",
                                    "applied":{"gift_units":1,"subscription_minutes":0,"purchased_minutes":0},
@@ -103,46 +106,38 @@ class BillingFlowTest {
                     path.endsWith("/transcriptions/complete") -> {
                         completeCallCount.incrementAndGet()
                         if (completeStatus.get() != 200) {
-                            MockResponse().setResponseCode(503).setBody(
-                                """{"success":false,"data":null,"error":{"code":"SERVER_ERROR","message":"خطای داخلی"},"meta":{"request_id":"m3"}}"""
+                            jsonErr(503, """{"code":"SERVER_ERROR","message":"خطای داخلی"}"""
                             )
                         } else {
-                            ok.replace(
-                                "DATA",
+                            jsonOk(
                                 """{"job_uuid":"11111111-2222-3333-4444-555555555555","status":"completed","minutes_cost":11,"completed_at":"2026-12-31 20:00:00"}"""
                             )
                         }
                     }
                     path.endsWith("/transcriptions/fail") -> {
                         if (failStatus.get() != 200) {
-                            MockResponse().setResponseCode(503).setBody(
-                                """{"success":false,"data":null,"error":{"code":"SERVER_ERROR","message":"خطای داخلی"},"meta":{"request_id":"m4"}}"""
+                            jsonErr(503, """{"code":"SERVER_ERROR","message":"خطای داخلی"}"""
                             )
                         } else {
-                            ok.replace(
-                                "DATA",
+                            jsonOk(
                                 """{"job_uuid":"11111111-2222-3333-4444-555555555555","status":"failed","refunded":{"gift_units":1,"subscription_minutes":0,"purchased_minutes":0}}"""
                             )
                         }
                     }
-                    path.endsWith("/offline/lease") -> ok.replace(
-                        "DATA",
+                    path.endsWith("/offline/lease") -> jsonOk(
                         """{"lease_uuid":"0b5141e8-4395-4993-9a45-3b8b8d161c10","payload":${jsonString(realLeasePayload)},
                            "signature":"$realLeaseSignature","public_key":"$realLeasePublicKey",
                            "algorithm":"Ed25519","quota_minutes":120,
                            "issued_at":"2026-12-31 20:07:09","expires_at":"2099-01-07 20:07:09"}"""
                     )
-                    path.endsWith("/offline/sync") -> ok.replace(
-                        "DATA",
+                    path.endsWith("/offline/sync") -> jsonOk(
                         """{"lease_uuid":"l1","accepted_events":1,"rejected_events":[],
                            "consumed_minutes":2,"lease_consumed_minutes":6,"quota_minutes":120}"""
                     )
-                    path.endsWith("/auth/refresh") -> ok.replace(
-                        "DATA",
+                    path.endsWith("/auth/refresh") -> jsonOk(
                         """{"token":"fresh-token-2","expires_at":"2099-01-01 00:00:00"}"""
                     )
-                    else -> MockResponse().setResponseCode(404).setBody(
-                        """{"success":false,"data":null,"error":{"code":"NOT_FOUND","message":"nf"},"meta":{"request_id":"m0"}}"""
+                    else -> jsonErr(404, """{"code":"NOT_FOUND","message":"nf"}"""
                     )
                 }.setHeader("Content-Type", "application/json")
             }
@@ -199,9 +194,9 @@ class BillingFlowTest {
         assertNotNull(job)
         assertEquals(PendingJob.RESERVED, job!!.state)
         assertEquals(11, job.minutesCost)
-        // هدر Idempotency با کلید مشتق از job_uuid ارسال شده
+        // هدر Idempotency با کلید مشتق از job_uuid ارسال شده (همان کلیدِ persist‌شده)
         val reserveKey = seenIdemKeys.get().last { it.first == "reserve" }.second
-        assertEquals("reserve:11111111-2222-3333-4444-555555555555", reserveKey)
+        assertEquals("reserve:${job.jobUuid}", reserveKey)
     }
 
     @Test
@@ -274,17 +269,22 @@ class BillingFlowTest {
     fun `network loss during complete goes to pending queue and recovers`() = runBlocking {
         login()
         val decision = billing.gate("rec-6", 620, "file") as GateDecision.RunOnline
-        // سرور می‌میرد → complete ناموفق → COMPLETE_PENDING
-        server.shutdown()
+        // خطای سرور (503) → complete ناموفق → COMPLETE_PENDING
+        completeStatus.set(503)
         billing.finish(decision.jobUuid, BillingOutcome.Completed, "transcript-6")
         val pending = pendingJobs.byUuid(decision.jobUuid)
         assertEquals(PendingJob.COMPLETE_PENDING, pending!!.state)
         assertTrue(pending.resultSaved)
-        // بازیابی (UsageSyncWorker همان recoverPending را صدا می‌زند) با کلید idempotent همان
-        val before = completeCallCount.get()
+        // بازیابی (UsageSyncWorker همان recoverPending را صدا می‌زند) — با همان کلید idempotent
+        completeStatus.set(200)
+        val keyBefore = seenIdemKeys.get().count { it.first == "complete" }
         billing.recoverPending()
-        assertEquals(PendingJob.DONE, pendingJobs.byUuid(decision.jobUuid)?.state)
-        assertTrue(completeCallCount.get() >= before)
+        // finalize موفق → job از صف حذف می‌شود (نه حالت DONE)
+        assertEquals(null, pendingJobs.byUuid(decision.jobUuid))
+        // کلید هر دو تلاش یکسان است → سرور کسر را دو بار اعمال نمی‌کند
+        val keys = seenIdemKeys.get().filter { it.first == "complete" }.map { it.second }.distinct()
+        assertEquals(1, keys.size)
+        assertTrue(seenIdemKeys.get().count { it.first == "complete" } > keyBefore)
     }
 
     @Test

@@ -7,7 +7,6 @@ import com.ava.studio.data.remote.ApiService
 import com.ava.studio.data.remote.dto.*
 import javax.inject.Inject
 import javax.inject.Singleton
-
 /**
  * Repositoryهای حساب/پرداخت/آفلاین روی [ApiService].
  * همه فقط [ApiOutcome] برمی‌گردانند؛ هیچ exceptionی از مرز لایه عبور نمی‌کند.
@@ -71,8 +70,20 @@ class ApiAccountRepository @Inject constructor(
     suspend fun license(): ApiOutcome<LicenseDto> = api.license()
     suspend fun entitlements(): ApiOutcome<EntitlementsResponse> = api.entitlements()
     suspend fun wallet(): ApiOutcome<WalletDto> = api.wallet()
-    suspend fun transactions(page: Int, perPage: Int): ApiOutcome<TransactionListResponse> =
-        api.transactions(page, perPage)
+
+    /** صفحه‌بندی از envelope.meta — شکل واقعی سرور (data = آرایه ردیف‌ها). */
+    suspend fun transactions(page: Int, perPage: Int): ApiOutcome<TransactionPage> {
+        val res = api.transactions(page, perPage)
+        if (res !is ApiOutcome.Success) return ApiOutcome.NoNetwork(IllegalStateException("unreachable"))
+        val meta = res.meta
+        val built = TransactionPage(
+            rows = res.data,
+            page = (meta?.get("page") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: page,
+            perPage = (meta?.get("per_page") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: perPage,
+            total = (meta?.get("total") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: res.data.size
+        )
+        return ApiOutcome.Success(built, res.requestId, res.replay, res.meta)
+    }
 
     suspend fun plans(): ApiOutcome<List<PlanDto>> = api.plans()
     suspend fun products(): ApiOutcome<List<ProductDto>> = api.products()
@@ -118,8 +129,19 @@ class ApiPaymentRepository @Inject constructor(
         )
 
     suspend fun orders(): ApiOutcome<List<OrderResponse>> = api.orders()
-    suspend fun paymentsHistory(page: Int, perPage: Int): ApiOutcome<TransactionListResponse> =
-        api.paymentsHistory(page, perPage)
+
+    suspend fun paymentsHistory(page: Int, perPage: Int): ApiOutcome<TransactionPage> {
+        val res = api.paymentsHistory(page, perPage)
+        if (res !is ApiOutcome.Success) return ApiOutcome.NoNetwork(IllegalStateException("unreachable"))
+        val meta = res.meta
+        val built = TransactionPage(
+            rows = res.data,
+            page = (meta?.get("page") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: page,
+            perPage = (meta?.get("per_page") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: perPage,
+            total = (meta?.get("total") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: res.data.size
+        )
+        return ApiOutcome.Success(built, res.requestId, res.replay, res.meta)
+    }
 }
 
 @Singleton

@@ -5,7 +5,9 @@ import com.ava.studio.data.remote.dto.OtpVerifyResponse
 import com.ava.studio.data.remote.dto.PlanDto
 import com.ava.studio.data.remote.dto.ReserveResponse
 import com.ava.studio.data.remote.dto.SyncResponse
-import com.ava.studio.data.remote.dto.TransactionListResponse
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -46,7 +48,6 @@ class ApiEnvelopeParsingTest {
         assertEquals("INSUFFICIENT_CREDIT", error!!.code)
         assertEquals(402, error.http)
         assertTrue(error.isInsufficientCredit)
-        assertNull(error.requestId?.let { error.requestId } ?: null)
         assertEquals("r-42", error.requestId)
     }
 
@@ -93,20 +94,28 @@ class ApiEnvelopeParsingTest {
     }
 
     @Test
-    fun `transactions list decodes with meta`() {
+    fun `transactions list decodes - real shape rows in data paging in meta`() {
+        // شکل واقعی سرور: envelope.data = آرایه ردیف‌ها؛ page/per_page/total در envelope.meta
+        // (Response::ok + MeController::transactions)
         val body = """
             {"success":true,
              "data":[{"id":9,"direction":"debit","bucket":"gift","unit":"unit","amount":1,"balance_after":4,
                       "txn_type":"consume","source_type":"transcription_job","source_id":"11111111-2222-3333-4444-555555555555",
                       "note":"رزرو تبدیل ۱۱ دقیقه","created_at":"2026-12-31 20:00:00"}],
-             "error":null,"meta":{"page":1,"per_page":20,"total":1}}
+             "error":null,"meta":{"page":1,"per_page":20,"total":1,"request_id":"t1"}}
         """.trimIndent()
-        val (_, data, _) = extractEnvelope(body)
-        val res = ApiJson.decodeFromJsonElement(TransactionListResponse.serializer(), data!!)
-        assertEquals(1, res.data.size)
-        assertEquals("debit", res.data[0].direction)
-        assertEquals(4, res.data[0].balanceAfter)
-        assertEquals(1, res.meta?.total)
+        val (success, data, meta) = extractEnvelope(body)
+        assertTrue(success)
+        val rows = ApiJson.decodeFromJsonElement(
+            kotlinx.serialization.serializer<List<com.ava.studio.data.remote.dto.WalletTransactionDto>>(), data!!
+        )
+        assertEquals(1, rows.size)
+        assertEquals("debit", rows[0].direction)
+        assertEquals(4, rows[0].balanceAfter)
+        // صفحه‌بندی از meta پاکت — همان مسیر ApiClient/ApiAccountRepository
+        val total = (meta?.root?.get("meta") as? kotlinx.serialization.json.JsonObject)?.get("total")
+            ?.let { runCatching { (it as kotlinx.serialization.json.JsonPrimitive).content.toIntOrNull() }.getOrNull() }
+        assertEquals(1, total)
     }
 
     @Test

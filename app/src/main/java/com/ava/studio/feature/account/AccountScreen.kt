@@ -246,7 +246,7 @@ private fun AccountReady(
     // ── تراکنش‌ها ──
     PanelCard {
         SectionHeader("تراکنش‌های کیف")
-        val txs = s.transactions.data
+        val txs = s.transactions.rows
         if (txs.isEmpty()) {
             Text("تراکنشی ثبت نشده است.", style = MaterialTheme.typography.bodyMedium, color = colors.muted)
         } else {
@@ -256,8 +256,8 @@ private fun AccountReady(
                     (if (tx.direction == "credit") "+" else "-") + "${tx.amount} ${tx.unit}"
                 )
             }
-            if (s.transactions.meta != null) {
-                Text("مجموع: ${s.transactions.meta?.total} مورد", style = MaterialTheme.typography.bodySmall, color = colors.muted)
+            if (s.transactions.total > 0) {
+                Text("مجموع: ${s.transactions.total} مورد", style = MaterialTheme.typography.bodySmall, color = colors.muted)
             }
         }
     }

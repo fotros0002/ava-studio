@@ -18,7 +18,7 @@ import com.ava.studio.data.remote.dto.DeviceDto
 import com.ava.studio.data.remote.dto.EntitlementsResponse
 import com.ava.studio.data.remote.dto.PlanDto
 import com.ava.studio.data.remote.dto.ProductDto
-import com.ava.studio.data.remote.dto.TransactionListResponse
+import com.ava.studio.data.remote.dto.TransactionPage
 import com.ava.studio.data.remote.dto.WalletDto
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,7 +47,7 @@ class AccountViewModel @Inject constructor(
         data class Ready(
             val entitlements: EntitlementsResponse,
             val wallet: WalletDto,
-            val transactions: TransactionListResponse,
+            val transactions: TransactionPage,
             val devices: List<DeviceDto>,
             val offline: OfflineState,
             val plans: List<PlanDto>,
@@ -93,7 +93,7 @@ class AccountViewModel @Inject constructor(
                 is ApiOutcome.Success -> {
                     val wallet = (account.wallet() as? ApiOutcome.Success)?.data ?: WalletDto()
                     val tx = (account.transactions(1, 20) as? ApiOutcome.Success)?.data
-                        ?: TransactionListResponse()
+                        ?: TransactionPage()
                     val devices = (account.devices() as? ApiOutcome.Success)?.data ?: emptyList()
                     val plans = (account.plans() as? ApiOutcome.Success)?.data ?: emptyList()
                     val products = (account.products() as? ApiOutcome.Success)?.data ?: emptyList()
@@ -129,8 +129,8 @@ class AccountViewModel @Inject constructor(
             _busy.value = true
             val ok = billing.renewLease()
             _busy.value = false
-            _toast.value = if (ok) "مجوز آفلاین صادر و امضای آن تأیید شد."
-            else "صدور مجوز آفلاین ناموفق بود؛ اتصال و دستگاه فعال را بررسی کنید."
+            _toast.value = if (ok) Toast("مجوز آفلاین صادر و امضای آن تأیید شد.")
+            else Toast("صدور مجوز آفلاین ناموفق بود؛ اتصال و دستگاه فعال را بررسی کنید.")
             refresh()
         }
     }
@@ -143,9 +143,9 @@ class AccountViewModel @Inject constructor(
             val (accepted, rejected) = runCatching { billing.syncOfflineEvents() }.getOrDefault(0 to 0)
             _busy.value = false
             _toast.value = when {
-                accepted == 0 && rejected == 0 -> "صفی برای ارسال نبود یا اتصال برقرار نشد."
-                rejected == 0 -> "$accepted رویداد آفلاین با موفقیت ثبت شد."
-                else -> "$accepted رویداد ثبت و $rejected رویداد رد شد."
+                accepted == 0 && rejected == 0 -> Toast("صفی برای ارسال نبود یا اتصال برقرار نشد.")
+                rejected == 0 -> Toast("$accepted رویداد آفلاین با موفقیت ثبت شد.")
+                else -> Toast("$accepted رویداد ثبت و $rejected رویداد رد شد.")
             }
             refresh()
         }

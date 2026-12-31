@@ -170,6 +170,7 @@ class AvaServerHttpE2ETest {
         assertEquals(walletBefore.gift?.unitsRemaining, walletAfter.gift?.unitsRemaining)
         // نهایی‌سازی تا رزرو باز بماند
         usage.fail(jobUuid, "cleanup")
+        Unit
     }
 
     @Test

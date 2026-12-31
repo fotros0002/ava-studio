@@ -26,7 +26,13 @@ data class ApiError(
 
 /** نتیجه هر فراخوانی — عملیات مالی بدون تأیید سرور هرگز Success نمی‌شود. */
 sealed interface ApiOutcome<out T> {
-    data class Success<T>(val data: T, val requestId: String?, val replay: Boolean) : ApiOutcome<T>
+    data class Success<T>(
+        val data: T,
+        val requestId: String?,
+        val replay: Boolean,
+        /** meta کامل پاکت (برای endpointهای صفحه‌بندی‌شده مثل transactions). */
+        val meta: JsonObject? = null
+    ) : ApiOutcome<T>
     data class Failure(val error: ApiError) : ApiOutcome<Nothing>
     /** عدم اتصال/خطای IO — مصرف‌کننده باید به صف محلی/WorkManager برود. */
     data class NoNetwork(val cause: Exception) : ApiOutcome<Nothing>

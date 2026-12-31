@@ -183,17 +183,16 @@ data class WalletTransactionDto(
     @SerialName("created_at") val createdAt: String? = null
 )
 
-@Serializable
-data class TransactionListMeta(
+/**
+ * صفحهٔ تراکنش‌ها — شکل واقعی سرور: envelope.data = آرایه ردیف‌ها و
+ * page/per_page/total داخل envelope.meta (بررسی‌شده از Response::ok +
+ * MeController::transactions). این کلاس سمت کلاینت ساخته می‌شود.
+ */
+data class TransactionPage(
+    val rows: List<WalletTransactionDto> = emptyList(),
     val page: Int = 1,
-    @SerialName("per_page") val perPage: Int = 20,
+    val perPage: Int = 20,
     val total: Int = 0
-)
-
-@Serializable
-data class TransactionListResponse(
-    val data: List<WalletTransactionDto> = emptyList(),
-    val meta: TransactionListMeta? = null
 )
 
 /** نمای کامل UI — سرور مرجع محاسبات؛ اپ فقط نمایش می‌دهد. */
