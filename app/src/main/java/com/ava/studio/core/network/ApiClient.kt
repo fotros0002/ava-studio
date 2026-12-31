@@ -36,8 +36,10 @@ import javax.inject.Singleton
 
 /**
  * پیکربندی سرور — Base URL از Settings (DataStore) خوانده می‌شود.
- * پیش‌فرض debug بیلد: 10.0.2.2 = loopback میزبان در emulator
- * (مأموریت §15: http://10.0.2.2:PORT/ava/api/v1).
+ * پیش‌فرض بر اساس نوع بیلد (تفکیک سه محیط — مأموریت §6):
+ *  - debug  → http://10.0.2.2:8080 (loopback میزبان در emulator؛ فقط در بیلد debug)
+ *  - release → https://ava.alihoseinian.ir  (دامنه Production قطعی؛ API base = .../api/v1)
+ * آدرس‌های توسعه (10.0.2.2/localhost) هرگز در APK نهایی Production وجود ندارند.
  */
 @Singleton
 class ApiConfig @Inject constructor(
@@ -64,8 +66,8 @@ class ApiConfig @Inject constructor(
     }
 
     companion object {
-        /** تولید: production URL هنگام استقرار از پنل/Settings ست می‌شود. */
-        const val DEFAULT = "http://10.0.2.2:8080"
+        /** مقدار پیش‌فرض بر اساس نوع بیلد از BuildConfig (بدون IP توسعه در release). */
+        val DEFAULT: String = com.ava.studio.BuildConfig.DEFAULT_BASE_URL
     }
 }
 
