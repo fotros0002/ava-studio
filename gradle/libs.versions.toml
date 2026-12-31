@@ -21,7 +21,7 @@ androidxTestRunner = "1.6.2"
 uiautomator = "2.3.0"
 okhttp = "4.12.0"
 kotlinxSerialization = "1.7.3"
-ed25519 = "0.3.0"
+bouncycastle = "1.78.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -65,9 +65,9 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version = "1.8.1" }
-# Pure-Java Ed25519 (MIT, str4d clean-room) — verifies the offline-lease
-# detached signature without pulling a native libsodium per ABI.
-ed25519-java = { group = "net.i2p.crypto", name = "ed25519-java", version.ref = "ed25519" }
+# BouncyCastle (MIT-style license) — Ed25519 detached verification of the
+# offline lease; pure-Java, works on every ABI and on JVM unit tests.
+bouncycastle-provider = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
