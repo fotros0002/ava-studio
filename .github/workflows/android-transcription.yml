@@ -5,7 +5,9 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/offline-transcription-tinyasr]
+    branches:
+      - feat/offline-transcription-tinyasr
+      - feat/license-server-integration
 
 env:
   # Keep tool versions pinned so CI is reproducible.
