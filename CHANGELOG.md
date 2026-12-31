@@ -1,5 +1,60 @@
 # CHANGELOG
 
+## 1.4.0-alpha.1 — 2026-12-31
+
+License-server integration milestone: AVA Studio now talks to the real
+AVA License Server while staying fully functional offline for
+record/archive/play. Recording remains free and unlimited; transcription
+(ASR) is the only account-gated, metered feature.
+
+### Added
+- **Account layer**: OTP phone login (`/auth/otp/request|verify`),
+  secure token storage (app-private DataStore, never logged),
+  401 → single refresh → retry, logout/refresh rotation, device
+  registration with a stable UUIDv4 (no hardware identifiers),
+  single-active-device flow with the deactivate→register switch path.
+- **Transcription billing loop** (`docs/integration/INTEGRATION_ARCHITECTURE.md`):
+  entitlements check → `reserve` (exact duration from the local decode,
+  minutes_cost from the server) → fully local TinyASR processing (zero
+  network calls) → idempotent `complete`/`fail` (full refund on cancel,
+  error, or blank output). Crash-safe: a pending-jobs store is persisted
+  before any financial ack; WorkManager (`UsageSyncWorker`) replays
+  completes/fails/offline batches with the same idempotency keys, so a
+  crash or network loss can never double-charge or lose credit.
+- **Offline lease**: Ed25519 detached-signature verification (BouncyCastle)
+  over the server's canonical payload bytes; quota cap and expiry are
+  parsed from the SIGNED payload only; offline usage is queued as events
+  and synced in ≤200-event batches (`SYNC_REPLAY`-safe).
+- **Account UI** (Persian/RTL): login (phone + OTP with resend countdown),
+  account dashboard (profile/license/subscription/wallet/plans&products/
+  offline lease/devices/transactions), editable base URL for deployments,
+  full Loading/Empty/Error/Retry states.
+- **Payments wiring**: create order → Cafe Bazaar verify endpoint; the
+  app applies credit only from the server's answer (mock-mode test tokens
+  work against the mock server; SDK hook is documented for production).
+- **Server-side fix (ava-license `68c61f9`)**: reservation TTL now scales
+  with the job's own duration (minutes+15) — a 90-minute transcription no
+  longer hits `RESERVATION_EXPIRED` and silently refunds a successful
+  conversion. Regression test added (HTTP suite 34/34).
+- **Integration docs**: `docs/integration/INTEGRATION_ARCHITECTURE.md`,
+  `API_CONTRACT.md` (extracted from the real backend code and verified by
+  live tests), `SECURITY_CHECKLIST.md`, `ANDROID_BUILD_AND_TESTS.md`.
+
+### Changed
+- INTERNET-capable network stack added (single central `ApiClient` —
+  OkHttp + kotlinx-serialization); recording/archive/playback paths are
+  untouched and still work with no network.
+- versionCode 5.
+
+### Verified
+- `:app:testDebugUnitTest` **70/70 green**, including a real-HTTP E2E
+  suite (`AvaServerHttpE2ETest`) that drives the app's actual client code
+  against the live license server across the mission's 9 scenarios.
+- Backend on MariaDB 11.4 + PHP 8.4: DB 84/84, HTTP 34/34, E2E 14/14,
+  official Android simulation 13/13.
+- APK artifacts from the real CI build (NDK + cargo-ndk) in
+  `artifacts/android/`.
+
 ## 1.3.0-alpha.1 — 2026-12-29
 
 UX-corrective milestone (P0-A playback / P0-C preview dialog / P1 visual unification).
