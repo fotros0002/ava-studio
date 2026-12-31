@@ -4,9 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.ava.studio.audio.processing.AudioDecoder
+import com.ava.studio.data.billing.BillingGate
 import com.ava.studio.data.billing.BillingOutcome
 import com.ava.studio.data.billing.GateDecision
-import com.ava.studio.data.billing.TranscriptionBillingManager
 import com.ava.studio.domain.model.AudioFormat
 import com.ava.studio.domain.model.Recording
 import com.ava.studio.domain.model.SourceType
@@ -77,7 +77,7 @@ class TranscriptionOrchestrator @Inject constructor(
     private val decoder: AudioDecoder,
     private val recordingRepository: RecordingRepository,
     private val transcriptRepository: TranscriptRepository,
-    private val billing: TranscriptionBillingManager
+    private val billing: BillingGate
 ) {
     /** وضعیت‌های موردنیاز مأموریت: صف/آماده‌سازی/تبدیل/ذخیره/تکمیل/توقف/لغو/خطا. */
     enum class Phase { IDLE, QUEUED, PREPARING, DECODING, TRANSCRIBING, SAVING, COMPLETED, STOPPED, CANCELLED, FAILED }

@@ -68,7 +68,7 @@ class TranscriptionBillingManager @Inject constructor(
     private val offline: ApiOfflineRepository,
     private val pendingJobs: PendingJobsStore,
     private val leaseStore: OfflineLeaseStore
-) {
+) : BillingGate {
     private val gateMutex = Mutex()
     private val finishMutex = Mutex()
 
@@ -79,7 +79,7 @@ class TranscriptionBillingManager @Inject constructor(
      * تصمیمِ RUN را برمی‌گرداند یا مسیر UI لازم را علامت می‌زند.
      * `recordingId` برای بازیابی رزروِ نیمه‌کاره همان پردازش است (resume).
      */
-    suspend fun gate(
+    override suspend fun gate(
         recordingId: String,
         durationSeconds: Long,
         sourceType: String
@@ -160,7 +160,7 @@ class TranscriptionBillingManager @Inject constructor(
      * پایان پردازش — اعلام به سرور با همان کلید idempotent.
      * شکست شبکه → صف [PendingJobsStore] → UsageSyncWorker تکرار می‌کند.
      */
-    suspend fun finish(jobUuid: String, outcome: BillingOutcome, transcriptId: String?) =
+    override suspend fun finish(jobUuid: String, outcome: BillingOutcome, transcriptId: String?) =
         finishMutex.withLock {
             val pending = pendingJobs.byUuid(jobUuid) ?: return@withLock
             when (outcome) {
@@ -268,14 +268,14 @@ class TranscriptionBillingManager @Inject constructor(
     // ───────────────────────────── helpers ─────────────────────────────
 
     /** بررسی سریع نشست — برای پیش‌نرخ UI/پایپ‌لاین بدون تماس شبکه. */
-    fun isLoggedIn(): Boolean = session.state.value is SessionState.LoggedIn
+    override fun isLoggedIn(): Boolean = session.state.value is SessionState.LoggedIn
 
     /**
      * ثبت «نتیجهٔ محلی ذخیره شد» روی دیسک، بلافاصله پس از پایدار شدن transcript
      * و **قبل از** هر اعلام مالی — اگر کرش بین این نقطه و complete رخ دهد،
      * بازیابی درست مسیر complete را می‌گیرد نه fail.
      */
-    suspend fun markResultSaved(jobUuid: String, transcriptId: String?) {
+    override suspend fun markResultSaved(jobUuid: String, transcriptId: String?) {
         pendingJobs.markResultSaved(jobUuid, transcriptId)
     }
 
