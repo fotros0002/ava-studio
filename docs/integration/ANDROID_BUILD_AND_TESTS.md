@@ -54,3 +54,15 @@ php tools/android-client-sim.php …        → ۱۳/۱۳ (سناریوی ۱۹ �
 به جای آن E2E واقعی HTTP با **همان کد کلاینت اپ** (OkHttp/DTO/repositories/billing) اجرا شد
 (بند ۲). برای اجرای UI واقعی: emulator میزبان با `AVA_SERVER=http://10.0.2.2:8080` —
 همان آدرسِ پیش‌فرض build — آمادهٔ تست است؛ APK بخش ۴ روی هر emulator/device نصب می‌شود.
+
+## ۶. نتایج بیلد CI نهایی (مأموریت §13/§15)
+
+- Run: `53011870468` روی commit `26699b6` (شاخهٔ `feat/license-server-integration`) — **success**
+- `assembleDebug` با NDK 26.1.10909125 + cargo-ndk 4.1.2 + Rust stable → `app-debug.apk` (۳۶.۷MB) →
+  `artifacts/android/ava-studio-1.4.0-alpha.1-26699b6-debug.apk`
+- job دوم (`release`) هم سبز — ساخت release (بدون امضا؛ keystore خارج از دامنهٔ مأموریت است)
+- Unit روی CI: **۷۰ تست، ۰ شکست** — شامل ۸ تست E2E واقعی که بدون سرور با Assume به‌درستی skip شدند
+- Emulator instrumented (مأموریت §15 — **اجرا شد روی emulator واقعی CI**):
+  `transcription_report.json` (رونویسی فارسی واقعی روی دستگاه)،
+  `live_stream_report.json` (نشست استریم زنده)، `real_voice_report.json` (EXECUTED)،
+  `ui_evidence_report.json` + اسکرین‌شات‌های UI (home/record/files/more)
