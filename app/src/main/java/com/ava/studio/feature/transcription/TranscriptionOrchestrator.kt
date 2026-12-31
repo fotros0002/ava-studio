@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.ava.studio.audio.processing.AudioDecoder
+import com.ava.studio.data.billing.BillingOutcome
+import com.ava.studio.data.billing.GateDecision
+import com.ava.studio.data.billing.TranscriptionBillingManager
 import com.ava.studio.domain.model.AudioFormat
 import com.ava.studio.domain.model.Recording
 import com.ava.studio.domain.model.SourceType
@@ -73,7 +76,8 @@ class TranscriptionOrchestrator @Inject constructor(
     private val modelManager: TinyAsrModelManager,
     private val decoder: AudioDecoder,
     private val recordingRepository: RecordingRepository,
-    private val transcriptRepository: TranscriptRepository
+    private val transcriptRepository: TranscriptRepository,
+    private val billing: TranscriptionBillingManager
 ) {
     /** وضعیت‌های موردنیاز مأموریت: صف/آماده‌سازی/تبدیل/ذخیره/تکمیل/توقف/لغو/خطا. */
     enum class Phase { IDLE, QUEUED, PREPARING, DECODING, TRANSCRIBING, SAVING, COMPLETED, STOPPED, CANCELLED, FAILED }
@@ -124,6 +128,10 @@ class TranscriptionOrchestrator @Inject constructor(
     private val engine = TinyAsrNative()
     private var job: Job? = null
 
+    /** رزرو فعلی مأموریت مالی (فقط مسیر آنلاین) — پس از finish null می‌شود. */
+    @Volatile
+    private var activeBillingJob: String? = null
+
     private val _state = MutableStateFlow(TaskState())
     val state: StateFlow<TaskState> = _state.asStateFlow()
 
@@ -137,6 +145,17 @@ class TranscriptionOrchestrator @Inject constructor(
     private fun canStart(): Boolean = _state.value.phase in setOf(
         Phase.IDLE, Phase.COMPLETED, Phase.FAILED, Phase.CANCELLED, Phase.STOPPED
     )
+
+    /** خطای گیت billing: هیچ پردازشی شروع نشده و هیچ رزروی وجود ندارد. */
+    private fun setGateFailure(decision: GateDecision) {
+        activeBillingJob = null
+        _state.value = _state.value.copy(
+            phase = Phase.FAILED,
+            statusText = "تبدیل آغاز نشد.",
+            error = decision.userMessage(),
+            progress = 0f
+        )
+    }
 
     /** Keeps the process alive while a long transcription runs (پردازش پس‌زمینه). */
     private fun keepAlive() {
@@ -189,6 +208,14 @@ class TranscriptionOrchestrator @Inject constructor(
                 }
             }
             if (s.recordingId != null) persistTask(s.recordingId!!, completed = false)
+            // لغو پیش از موفقیت → fail (بازگشت کامل اعتبار؛ فراخوانی idempotent)
+            val cancelledJob = activeBillingJob
+            if (cancelledJob != null) {
+                scope.launch {
+                    runCatching { billing.finish(cancelledJob, BillingOutcome.Failed("user_cancelled"), s.transcriptId) }
+                }
+                activeBillingJob = null
+            }
         }
     }
 
@@ -225,13 +252,21 @@ class TranscriptionOrchestrator @Inject constructor(
             try {
                 block()
             } catch (error: CancellationException) {
-                // cancel() already set the state; keep the persisted partial text.
+                // cancel() already set the state and the billing finish; keep the persisted partial text.
             } catch (error: Throwable) {
                 _state.value = _state.value.copy(
                     phase = Phase.FAILED,
                     statusText = "تبدیل انجام نشد.",
                     error = friendlyError(error)
                 )
+                // خطای پایپ‌لاین پس از رزرو → fail (بازگشت اعتبار؛ idempotent)
+                val billingJob = activeBillingJob
+                if (billingJob != null) {
+                    scope.launch {
+                        runCatching { billing.finish(billingJob, BillingOutcome.Failed("pipeline_error"), _state.value.transcriptId) }
+                    }
+                    activeBillingJob = null
+                }
             }
         }
     }
@@ -245,6 +280,12 @@ class TranscriptionOrchestrator @Inject constructor(
             try {
                 check(TinyAsrNative.isAvailable) {
                     "قابلیت تبدیل در این ساخت در دسترس نیست؛ لطفاً با سازنده تماس بگیرید."
+                }
+                // ---- پیش‌نرخ: بدون حساب کاربری، حتی مدل‌ها هم دانلود نمی‌شوند ----
+                // (ضبط/پخش/آرشیو کاملاً آفلاین و رایگان می‌مانند — فقط تبدیل محدود است)
+                if (!billing.isLoggedIn()) {
+                    setGateFailure(GateDecision.NeedLogin)
+                    return
                 }
                 // ---- preparing (models) ----
                 setPhase(Phase.PREPARING, "دریافت بسته تشخیص گفتار…")
@@ -339,8 +380,25 @@ class TranscriptionOrchestrator @Inject constructor(
                     format = recording.format,
                     transcriptId = transcriptId,
                     recordingId = recording.id,
-                    statusText = "در حال تبدیل صوت به متن…"
+                    statusText = "بررسی اعتبار و رزرو…"
                 )
+
+                // ---- billing gate: رزرو/آفلاین پیش از پردازش پولی ----
+                // مدت دقیق از decode محلی می‌آید (ceil(N/60) سمت سرور)؛ هیچ بایت
+                // صوتی/متنی ارسال نمی‌شود — فقط job_uuid/مدت/نوع ورودی.
+                val durationSeconds = max(1L, decoded.durationMs / 1000L)
+                val billingSource = if (source is Source.Saf) "file" else "recording"
+                when (val decision = billing.gate(recording.id, durationSeconds, billingSource)) {
+                    is GateDecision.RunOnline -> activeBillingJob = decision.jobUuid
+                    is GateDecision.RunOffline -> {
+                        // مصرف آفلاین با مجوز امضاشده ثبت شد؛ complete/fail سمت سرور ندارد
+                        activeBillingJob = null
+                    }
+                    else -> {
+                        setGateFailure(decision)
+                        return
+                    }
+                }
 
                 // ---- engine ----
                 modelHandle = withContext(Dispatchers.Default) {
@@ -375,13 +433,32 @@ class TranscriptionOrchestrator @Inject constructor(
                 )
                 persistTask(recording.id, completed = true)
 
+                // نتیجهٔ محلی پایدار شد — پیش از اعلام مالی (ضد از دست رفتن اعتبار پس از کرش)
+                val billingJob = activeBillingJob
+                if (billingJob != null) {
+                    runCatching { billing.markResultSaved(billingJob, transcriptId) }
+                }
+                // خروجی خالی (مثل صدای خاموش) = محصولی که کاربر باید برایش بپردارد
+                // → fail با بازگشت کامل اعتبار (قرارداد: refund کامل)
+                val billingOutcome = if (result.text.isBlank()) {
+                    BillingOutcome.Failed("no_output")
+                } else {
+                    BillingOutcome.Completed
+                }
+
                 val inferenceMs = System.currentTimeMillis() - startedAt
                 val durationSec = decoded.durationMs / 1000f
                 val rtf = if (durationSec > 0) (inferenceMs / 1000f) / durationSec else null
                 _state.value = _state.value.copy(
                     phase = Phase.COMPLETED,
-                    statusText = if (result.piecesFailed == 0) "تبدیل با موفقیت پایان یافت و در آرشیو ذخیره شد."
-                        else "تبدیل پایان یافت؛ ${result.piecesFailed} بخش با خطا مواجه شد و بقیه ذخیره شدند.",
+                    statusText = when {
+                        result.piecesFailed == 0 && result.text.isNotBlank() ->
+                            "تبدیل با موفقیت پایان یافت و در آرشیو ذخیره شد."
+                        result.text.isBlank() ->
+                            "تبدیلی متن قابل ذخیره‌ای تولید نشد؛ اعتبار مصرفی بازگشت داده شد."
+                        else ->
+                            "تبدیل پایان یافت؛ ${result.piecesFailed} بخش با خطا مواجه شد و بقیه ذخیره شدند."
+                    },
                     progress = 1f,
                     transcriptPreview = result.text,
                     inferenceMs = inferenceMs,
@@ -390,6 +467,15 @@ class TranscriptionOrchestrator @Inject constructor(
                     stats = result.stats,
                     error = null
                 )
+
+                // اعلام مالی پس از پایان موفق — fire-and-forget؛ شکست شبکه →
+                // PendingJobsStore + UsageSyncWorker با همان کلید idempotent تکرار می‌کند
+                if (billingJob != null) {
+                    scope.launch {
+                        runCatching { billing.finish(billingJob, billingOutcome, transcriptId) }
+                    }
+                    activeBillingJob = null
+                }
             } finally {
                 if (fileHandle != 0L) runCatching { engine.freeFile(fileHandle) }
                 if (modelHandle != 0L) runCatching { engine.freeModels(modelHandle) }
