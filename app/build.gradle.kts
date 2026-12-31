@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
 }
@@ -100,7 +101,14 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.common)
 
+    // License-server integration: one HTTP stack, JSON DTOs, Ed25519 lease checks
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.ed25519.java)
+
     testImplementation(libs.junit4)
+    testImplementation(libs.okhttp.mockwebserver)
     // Real org.json for JVM unit tests (the android.jar stub throws).
     testImplementation("org.json:json:20240303")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
