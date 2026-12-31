@@ -5,15 +5,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -40,23 +40,34 @@ import com.ava.studio.feature.about.AboutScreen
 import com.ava.studio.feature.dashboard.DashboardScreen
 import com.ava.studio.feature.dashboard.RecordScreen
 import com.ava.studio.feature.editor.EditorScreen
+import com.ava.studio.feature.export.ExportScreen
 import com.ava.studio.feature.help.HelpScreen
+import com.ava.studio.feature.languages.LanguagesScreen
 import com.ava.studio.feature.more.MoreScreen
 import com.ava.studio.feature.player.PlayerScreen
 import com.ava.studio.feature.recordings.RecordingsScreen
 import com.ava.studio.feature.settings.SettingsScreen
+import com.ava.studio.feature.texteditor.TextEditorScreen
+import com.ava.studio.feature.transcription.TranscriptionScreen
+import com.ava.studio.feature.transcripts.TranscriptsScreen
 
 enum class TopLevelDest(
+    /** Destination route pattern — used for selection matching. */
     val route: String,
+    /** Route actually navigated to (base form, no placeholders). */
+    val navigateRoute: String,
     val label: String,
     val icon: ImageVector,
     val activeIcon: ImageVector
 ) {
-    DASHBOARD("dashboard", "خانه", Icons.Outlined.Home, Icons.Filled.Home),
-    RECORD("record", "ضبط", Icons.Outlined.Mic, Icons.Filled.Mic),
-    FILES("files", "فایل‌ها", Icons.Outlined.Folder, Icons.Filled.Folder),
-    EDITOR("editor", "ویرایش", Icons.Outlined.ContentCut, Icons.Filled.ContentCut),
-    MORE("more", "بیشتر", Icons.Outlined.MoreHoriz, Icons.Filled.MoreHoriz)
+    DASHBOARD("dashboard", "dashboard", "خانه", Icons.Outlined.Home, Icons.Filled.Home),
+    RECORD("record", "record", "ضبط", Icons.Outlined.Mic, Icons.Filled.Mic),
+    FILES("files", "files", "فایل‌ها", Icons.Outlined.Folder, Icons.Filled.Folder),
+    TRANSCRIBE(
+        "transcription?rid={rid}", "transcription", "تبدیل صوت به متن",
+        Icons.Outlined.GraphicEq, Icons.Filled.GraphicEq
+    ),
+    MORE("more", "more", "بیشتر", Icons.Outlined.MoreHoriz, Icons.Filled.MoreHoriz)
 }
 
 private val topLevelRoutes = TopLevelDest.entries.map { it.route }.toSet()
@@ -107,7 +118,7 @@ private fun AvaBottomBar(navController: NavHostController, currentRoute: String?
             NavigationBarItem(
                 selected = selected,
                 onClick = {
-                    navController.navigate(dest.route) {
+                    navController.navigate(dest.navigateRoute) {
                         popUpTo(TopLevelDest.DASHBOARD.route) { saveState = true }
                         launchSingleTop = true
                         restoreState = true
@@ -146,7 +157,7 @@ private fun AvaRail(navController: NavHostController, currentRoute: String?, mod
                 NavigationRailItem(
                     selected = selected,
                     onClick = {
-                        navController.navigate(dest.route) {
+                        navController.navigate(dest.navigateRoute) {
                             popUpTo(TopLevelDest.DASHBOARD.route) { saveState = true }
                             launchSingleTop = true
                             restoreState = true
@@ -175,14 +186,24 @@ private fun AvaNavHost(navController: NavHostController, modifier: Modifier) {
         composable(TopLevelDest.DASHBOARD.route) {
             DashboardScreen(
                 onOpenPlayer = { id -> navController.navigate("player/$id") },
-                onOpenEditor = { id -> navController.navigate("editor?rid=$id") }
+                onOpenEditor = { id -> navController.navigate("editor?rid=$id") },
+                onOpenFileTranscription = { navController.navigate("transcription") },
+                onOpenLiveSpeech = { navController.navigate(TopLevelDest.RECORD.route) },
+                onOpenTranscripts = { navController.navigate("transcripts") },
+                onOpenLanguages = { navController.navigate("languages") },
+                onTranscribeRequested = { id -> navController.navigate("transcription?rid=$id") }
             )
         }
-        composable(TopLevelDest.RECORD.route) { RecordScreen() }
+        composable(TopLevelDest.RECORD.route) {
+            RecordScreen(
+                onTranscribeRequested = { id -> navController.navigate("transcription?rid=$id") }
+            )
+        }
         composable(TopLevelDest.FILES.route) {
             RecordingsScreen(
                 onOpenPlayer = { id -> navController.navigate("player/$id") },
-                onOpenEditor = { id -> navController.navigate("editor?rid=$id") }
+                onOpenEditor = { id -> navController.navigate("editor?rid=$id") },
+                onTranscribe = { id -> navController.navigate("transcription?rid=$id") }
             )
         }
         composable(
@@ -204,18 +225,66 @@ private fun AvaNavHost(navController: NavHostController, modifier: Modifier) {
             route = "player/{rid}",
             arguments = listOf(navArgument("rid") { type = NavType.StringType })
         ) {
-            PlayerScreen(onBack = { navController.popBackStack() })
+            PlayerScreen(
+                onBack = { navController.popBackStack() },
+                onTranscribe = { id -> navController.navigate("transcription?rid=$id") }
+            )
         }
         composable(TopLevelDest.MORE.route) {
             MoreScreen(
                 onOpenPlayer = { id -> navController.navigate("player/$id") },
                 onOpenSettings = { navController.navigate("settings") },
                 onOpenHelp = { navController.navigate("help") },
-                onOpenAbout = { navController.navigate("about") }
+                onOpenAbout = { navController.navigate("about") },
+                onOpenTranscription = { navController.navigate("transcription") }
             )
         }
         composable("settings") { SettingsScreen(onBack = { navController.popBackStack() }) }
         composable("help") { HelpScreen(onBack = { navController.popBackStack() }) }
         composable("about") { AboutScreen(onBack = { navController.popBackStack() }) }
+        composable(
+            route = "transcription?rid={rid}",
+            arguments = listOf(
+                navArgument("rid") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) {
+            TranscriptionScreen(
+                recordingId = it.arguments?.getString("rid"),
+                onBack = { navController.popBackStack() },
+                onOpenTranscript = { tid -> navController.navigate("text-editor/$tid") },
+                onOpenExport = { tid -> navController.navigate("export/$tid") }
+            )
+        }
+        composable("transcripts") {
+            TranscriptsScreen(
+                onOpenEditor = { tid -> navController.navigate("text-editor/$tid") },
+                onOpenExport = { tid -> navController.navigate("export/$tid") },
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable(
+            route = "text-editor/{tid}",
+            arguments = listOf(navArgument("tid") { type = NavType.StringType })
+        ) {
+            TextEditorScreen(
+                transcriptId = it.arguments?.getString("tid") ?: "",
+                onBack = { navController.popBackStack() },
+                onOpenExport = { tid -> navController.navigate("export/$tid") }
+            )
+        }
+        composable(
+            route = "export/{tid}",
+            arguments = listOf(navArgument("tid") { type = NavType.StringType })
+        ) {
+            ExportScreen(
+                transcriptId = it.arguments?.getString("tid") ?: "",
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable("languages") { LanguagesScreen(onBack = { navController.popBackStack() }) }
     }
 }

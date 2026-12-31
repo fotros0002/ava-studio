@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,7 +57,8 @@ fun MoreScreen(
     onOpenPlayer: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenHelp: () -> Unit,
-    onOpenAbout: () -> Unit
+    onOpenAbout: () -> Unit,
+    onOpenTranscription: () -> Unit
 ) {
     val colors = avaColors()
     val recordings by viewModel.recordings.collectAsStateWithLifecycle()
@@ -86,6 +88,12 @@ fun MoreScreen(
                 onClick = { onOpenPlayer(recordings.first().id) }
             )
         }
+        MoreItem(
+            icon = Icons.Rounded.Subtitles,
+            title = "تبدیل صوت به متن",
+            subtitle = "رونویسی آفلاین فارسی با مدل کم‌حجم",
+            onClick = onOpenTranscription
+        )
         MoreItem(
             icon = Icons.Rounded.Settings,
             title = "تنظیمات",

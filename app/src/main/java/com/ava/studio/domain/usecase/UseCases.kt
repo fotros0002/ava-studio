@@ -77,15 +77,22 @@ class SaveRecordingUseCase @Inject constructor(
     }
 }
 
-/** Deletes recordings (database rows + physical files) after user confirmation. */
+/**
+ * Deletes recordings (database rows + physical files) after user confirmation.
+ * Every transcript linked to the deleted recordings is deleted in the same
+ * transaction-like pass, so no orphaned transcript rows can remain (the
+ * transcripts table has no FK cascade — the use case is the enforced invariant).
+ */
 @Singleton
 class DeleteRecordingsUseCase @Inject constructor(
-    private val repository: RecordingRepository
+    private val repository: RecordingRepository,
+    private val transcriptRepository: com.ava.studio.domain.repository.TranscriptRepository
 ) {
     suspend operator fun invoke(ids: List<String>) {
         ids.forEach { id ->
             repository.getRecording(id)?.let { rec ->
                 File(rec.filePath).takeIf { it.exists() }?.delete()
+                transcriptRepository.deleteForRecording(id)
             }
         }
         repository.deleteAll(ids)

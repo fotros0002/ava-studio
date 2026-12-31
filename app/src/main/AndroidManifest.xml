@@ -2,13 +2,21 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Instrumentation tests only (API 30 emulator): read the pushed
+         Voice.zip fixtures from /sdcard/Download/ava_e2e. No production
+         code path uses shared-storage reads. -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
 
     <uses-feature
         android:name="android.hardware.microphone"
@@ -39,6 +47,13 @@
             android:name=".audio.recording.RecordingService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- File-transcription foreground service (dataSync type): keeps long
+             transcriptions running with the screen closed or the app away. -->
+        <service
+            android:name=".feature.transcription.TranscriptionService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- Playback / MediaSession service -->
         <service

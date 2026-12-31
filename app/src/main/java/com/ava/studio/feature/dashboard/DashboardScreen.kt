@@ -14,7 +14,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,23 +33,42 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ava.studio.core.common.TimeUtils
 import com.ava.studio.core.designsystem.AvaHeader
 import com.ava.studio.core.designsystem.EmptyState
+import com.ava.studio.core.designsystem.FeatureEntryCard
 import com.ava.studio.core.designsystem.PanelCard
 import com.ava.studio.core.designsystem.SectionHeader
-import com.ava.studio.core.designsystem.StatTile
+import com.ava.studio.core.designsystem.StorageCard
 import com.ava.studio.core.designsystem.StaticWaveform
 import com.ava.studio.core.designsystem.avaColors
 
-/** خانه — dashboard with system status, recorder studio and recent recordings. */
+/** خانه — dashboard with studio entry cards, recorder panel and recent files. */
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel = hiltViewModel(),
+    prepViewModel: com.ava.studio.feature.transcription.ModelPrepViewModel = hiltViewModel(),
     onOpenPlayer: (String) -> Unit,
-    onOpenEditor: (String) -> Unit
+    onOpenEditor: (String) -> Unit,
+    onOpenFileTranscription: () -> Unit,
+    onOpenLiveSpeech: () -> Unit,
+    onOpenTranscripts: () -> Unit,
+    onOpenLanguages: () -> Unit,
+    onTranscribeRequested: (String) -> Unit = {}
 ) {
     val colors = avaColors()
     val recordings by viewModel.recordings.collectAsStateWithLifecycle()
     val storage by viewModel.storage.collectAsStateWithLifecycle()
+    val liveEnabled by viewModel.liveEnabled.collectAsStateWithLifecycle()
+    val modelsReady by prepViewModel.isReady.collectAsStateWithLifecycle()
+    val pendingTranscribe by viewModel.pendingTranscribeRecordingId.collectAsStateWithLifecycle()
     val bookmarksCount = recordings.sumOf { it.bookmarks.size }
+
+    // CTA «تبدیل به متن» در دیالوگ پس از ضبط (از خانه هم).
+    androidx.compose.runtime.LaunchedEffect(pendingTranscribe) {
+        val rid = pendingTranscribe
+        if (rid != null) {
+            viewModel.consumePendingTranscribe()
+            onTranscribeRequested(rid)
+        }
+    }
 
     Column(
         Modifier
@@ -56,17 +79,54 @@ fun DashboardScreen(
     ) {
         AvaHeader()
 
-        RecorderPanel(viewModel)
+        // Studio entry cards (mockup home) — unified tiles, every card opens a real screen
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FeatureEntryCard(
+                title = "تبدیل فایل به متن",
+                subtitle = "انتخاب فایل صوتی از دستگاه",
+                icon = Icons.Rounded.GraphicEq,
+                onClick = onOpenFileTranscription,
+                modifier = Modifier.weight(1f)
+            )
+            FeatureEntryCard(
+                title = "گفتار زنده به متن",
+                subtitle = "نمایش متن هم‌زمان با صحبت",
+                icon = Icons.Rounded.Mic,
+                onClick = onOpenLiveSpeech,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FeatureEntryCard(
+                title = "آرشیو متون",
+                subtitle = "متن‌های ذخیره‌شده و ویرایش",
+                icon = Icons.Rounded.Notes,
+                onClick = onOpenTranscripts,
+                modifier = Modifier.weight(1f)
+            )
+            FeatureEntryCard(
+                title = "تنظیمات و زبان‌ها",
+                subtitle = "بسته‌های تشخیص گفتار",
+                icon = Icons.Rounded.Settings,
+                onClick = onOpenLanguages,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Text(
+            "پردازش کاملاً آفلاین، بدون نیاز به اینترنت",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.cyan
+        )
 
-        // Storage & archive stats
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatTile("فایل‌های آرشیو", "${storage.totalFiles}", Modifier.weight(1f))
-            StatTile("حجم مصرفی", TimeUtils.formatBytes(storage.usedBytes), Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatTile("فضای آزاد", TimeUtils.formatBytes(storage.freeBytes), Modifier.weight(1f))
-            StatTile("نشانک‌ها", "$bookmarksCount", Modifier.weight(1f), accent = colors.cyan)
-        }
+        RecorderPanel(viewModel, liveBlocked = liveEnabled && !modelsReady)
+
+        // Storage & archive stats — one professional card with a real usage bar
+        StorageCard(
+            filesCount = storage.totalFiles,
+            usedBytes = storage.usedBytes,
+            freeBytes = storage.freeBytes,
+            bookmarksCount = bookmarksCount
+        )
 
         // Recent recordings
         PanelCard {

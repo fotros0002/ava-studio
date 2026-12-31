@@ -71,7 +71,7 @@ com.ava.studio
 ├── domain/          (model, repository interfaces, usecase)
 ├── data/            (Room, DataStore, files, repository impls)
 ├── audio/           (recording, encoding, processing, playback, editor)
-├── feature/         (dashboard, recordings, player, editor, settings, help, about, more)
+├── feature/         (dashboard, recordings, player, editor, transcription, settings, help, about, more)
 ├── di/              (Hilt modules)
 └── worker/          (WorkManager housekeeping)
 ```
@@ -119,11 +119,18 @@ cd ava-studio
 
 ## 🔐 حریم خصوصی
 
-AVA کاملاً آفلاین است؛ هیچ داده‌ای از دستگاه خارج نمی‌شود. مجوز میکروفون فقط برای ضبط استفاده می‌شود.
+ضبط، پخش، ویرایش و تبدیل صوت به متن روی دستگاه انجام می‌شوند. دریافت اولیه مدل فارسی و مدل VAD به اینترنت نیاز دارد؛ پس از دریافت و اعتبارسنجی مدل‌ها، تبدیل صوت بدون اینترنت انجام می‌شود. فایل صوتی و متن رونویسی به سرور ارسال نمی‌شوند.
+
+## 📝 تبدیل صوت به متن آفلاین
+
+- موتور TinyASR با مدل اختصاصی فارسی (دانلود اولیه حدود ۳۶ مگابایت) و Silero VAD.
+- انتخاب فایل از حافظه، رمزگشایی با MediaCodec و پردازش قطعه‌ای PCM 16 kHz.
+- متن خروجی قابل کپی؛ فایل‌های طولانی با حافظه صوتی محدود پردازش می‌شوند.
+- راهنمای فنی، پیش‌نیازهای ساخت Rust/NDK و محدودیت‌ها: [docs/TRANSCRIPTION.md](docs/TRANSCRIPTION.md).
 
 ## 📄 مجوز
 
-کد پروژه تحت [Apache License 2.0](LICENSE) منتشر شده است.
+کد پروژه تحت [GNU GPL v3.0](LICENSE) منتشر شده است.
 موارد ثالث: **LAME 3.100 (LGPL v2)** — سورس در `app/src/main/cpp/lame/` همراه مخزن است؛
 **فونت وزیرمتن (OFL 1.1)**؛ جزئیات در [THIRD_PARTY.md](THIRD_PARTY.md).
 

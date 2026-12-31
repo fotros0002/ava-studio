@@ -15,10 +15,16 @@ import com.ava.studio.domain.model.RecordingState
 import com.ava.studio.domain.model.SourceType
 import com.ava.studio.domain.model.StorageStats
 import com.ava.studio.domain.model.StoppedRecording
+import com.ava.studio.domain.model.Transcript
+import com.ava.studio.domain.model.TranscriptSegment
+import com.ava.studio.domain.model.TranscriptStatus
 import com.ava.studio.domain.repository.RecordingRepository
 import com.ava.studio.domain.repository.SettingsRepository
+import com.ava.studio.domain.repository.TranscriptRepository
 import com.ava.studio.domain.usecase.DeleteRecordingsUseCase
 import com.ava.studio.domain.usecase.SaveRecordingUseCase
+import com.ava.studio.feature.transcription.LiveDictationController
+import com.ava.studio.feature.transcription.LiveTranscriber
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,6 +44,8 @@ class DashboardViewModel @Inject constructor(
     private val engine: RecorderEngine,
     private val settingsRepository: SettingsRepository,
     recordingRepository: RecordingRepository,
+    private val transcriptRepository: TranscriptRepository,
+    private val liveController: LiveDictationController,
     private val saveRecordingUseCase: SaveRecordingUseCase,
     private val deleteRecordingsUseCase: DeleteRecordingsUseCase,
     private val fileManager: AudioFileManager,
@@ -52,6 +60,19 @@ class DashboardViewModel @Inject constructor(
     val liveBookmarks: StateFlow<List<BookmarkMark>> = engine.liveBookmarks
     val lastStopped: StateFlow<StoppedRecording?> = engine.lastStopped
     val error: StateFlow<String?> = engine.error
+
+    /** Live dictation state (real partial text from the offline engine). */
+    val liveState: StateFlow<LiveTranscriber.LiveState> = liveController.liveState
+
+    /** Whether live dictation is requested — single source of truth across tabs. */
+    val liveEnabled: StateFlow<Boolean> = liveController.liveEnabled
+
+    /** The finalized result of the last live session, if any. */
+    val liveResult: StateFlow<LiveTranscriber.FinalLiveResult?> = liveController.finalizedResult
+
+    /** ضبطی که پس از ذخیره باید خودکار «تبدیل به متن» شود (CTA پس از پایان ضبط). */
+    private val _pendingTranscribe = MutableStateFlow<String?>(null)
+    val pendingTranscribeRecordingId: StateFlow<String?> = _pendingTranscribe.asStateFlow()
 
     val settings: StateFlow<RecordSettings> = settingsRepository.recordSettings
         .stateIn(viewModelScope, SharingStarted.Eagerly, RecordSettings())
@@ -76,20 +97,34 @@ class DashboardViewModel @Inject constructor(
         if (engine.start(settings.value)) {
             RecordingService.start(appContext)
             refreshMic()
+            liveController.onRecordingStarted()
         }
     }
 
+    /** Enables/disables real-time dictation — one owner, shared across tabs. */
+    fun setLiveTranscription(enabled: Boolean) = liveController.setEnabled(enabled)
+
+    fun clearLiveError() = liveController.clearError()
+
     fun pauseRecording() = engine.pause()
     fun resumeRecording() = engine.resume()
-    fun stopRecording() = engine.stop()
-    fun cancelRecording() = engine.cancel()
+    fun stopRecording() {
+        // Finalization is awaitable — the save flow below never races it.
+        liveController.onRecordingStopping()
+        engine.stop()
+    }
+
+    fun cancelRecording() {
+        liveController.onRecordingCancelled()
+        engine.cancel()
+    }
     fun addBookmark() = engine.addBookmark()
     fun dismissError() = engine.dismissError()
 
     fun saveRecording(title: String, description: String = "") {
         val stopped = lastStopped.value ?: return
         viewModelScope.launch {
-            saveRecordingUseCase(
+            val saved = saveRecordingUseCase(
                 stopped = stopped,
                 title = title,
                 description = description,
@@ -97,12 +132,68 @@ class DashboardViewModel @Inject constructor(
                 originalRecordingId = null,
                 peaks = stopped.peaks
             )
+            saveLiveResultIfAny(saved)
             engine.consumeStopped()
         }
     }
 
+    /** ذخیره + شروع فوری تبدیل به متن برای همان ضبط (CTA پس از پایان ضبط). */
+    fun saveAndTranscribe(title: String, description: String = "") {
+        val stopped = lastStopped.value ?: return
+        viewModelScope.launch {
+            val saved = saveRecordingUseCase(
+                stopped = stopped,
+                title = title,
+                description = description,
+                sourceType = SourceType.RECORDED,
+                originalRecordingId = null,
+                peaks = stopped.peaks
+            )
+            saveLiveResultIfAny(saved)
+            engine.consumeStopped()
+            _pendingTranscribe.value = saved.id
+        }
+    }
+
+    fun consumePendingTranscribe() {
+        _pendingTranscribe.value = null
+    }
+
+    /** Awaits the live finalization with a real timeout — no more save race. */
+    private suspend fun saveLiveResultIfAny(recording: Recording) {
+        val live = liveController.awaitFinalResult()
+        if (live != null && (live.text.isNotBlank() || live.segments.isNotEmpty())) {
+            saveLiveTranscript(recording, live)
+        }
+        liveController.consumeResult()
+    }
+
+    private suspend fun saveLiveTranscript(recording: Recording, live: LiveTranscriber.FinalLiveResult) {
+        val now = System.currentTimeMillis()
+        transcriptRepository.insert(
+            Transcript(
+                id = java.util.UUID.randomUUID().toString(),
+                title = recording.title,
+                recordingId = recording.id,
+                audioPath = recording.filePath,
+                audioDurationMs = recording.durationMs,
+                audioSizeBytes = recording.fileSize,
+                language = "fa",
+                engine = "TinyASR",
+                engineVersion = "39021c5",
+                rawText = live.text,
+                editedText = "",
+                segments = live.segments,
+                createdAt = now,
+                updatedAt = now,
+                status = if (live.text.isBlank()) TranscriptStatus.FAILED else TranscriptStatus.READY
+            )
+        )
+    }
+
     fun discardRecording() {
         lastStopped.value?.let { File(it.tempPath).delete() }
+        liveController.consumeResult()
         engine.consumeStopped()
     }
 

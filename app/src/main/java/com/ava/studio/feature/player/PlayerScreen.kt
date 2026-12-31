@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
@@ -31,6 +32,9 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VolumeMute
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Forward5
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,10 +74,12 @@ private val SpeedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel = hiltViewModel(),
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onTranscribe: (String) -> Unit = {}
 ) {
     val colors = avaColors()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val hasTranscript by viewModel.hasTranscript.collectAsStateWithLifecycle()
     var showSpeedSheet by remember { mutableStateOf(false) }
 
     Column(
@@ -108,6 +114,59 @@ fun PlayerScreen(
                 subtitle = "از آرشیو یک فایل انتخاب کنید"
             )
             return@Column
+        }
+
+        // Playback error banner (deleted/corrupt/unsupported file) — recoverable,
+        // no crash: the user can retry or dismiss (P0-A of Issue #7).
+        ui.error?.let { message ->
+            PanelCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Rounded.Warning,
+                        contentDescription = null,
+                        tint = colors.red,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.text,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = viewModel::retry,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.blue)
+                    ) {
+                        Text("تلاش دوباره")
+                    }
+                    androidx.compose.material3.OutlinedButton(onClick = viewModel::dismissError) {
+                        Text("بستن", color = colors.muted)
+                    }
+                }
+            }
+        }
+
+        // CTA پیدای تبدیل به متن (بخش 4 Issue: قابلیت فقط در منوی پنهان نباشد)
+        ui.current?.let { current ->
+            Button(
+                onClick = { onTranscribe(current.id) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.cyan,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    if (hasTranscript) Icons.Rounded.Description else Icons.Rounded.GraphicEq,
+                    contentDescription = null
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (hasTranscript) "مشاهده متن این ضبط" else "تبدیل این ضبط به متن")
+            }
         }
 
         // Waveform seek

@@ -121,7 +121,7 @@ class AudioFileManager @Inject constructor(
         // also remove orphaned .importing leftovers
         recordingsDir.listFiles()?.forEach { f ->
             if (f.name.endsWith(".importing.mp3") || f.name.endsWith(".importing.wav") ||
-                f.name.endsWith(".importing.m4a")
+                f.name.endsWith(".importing.m4a") || f.name.endsWith(".importing.oga")
             ) {
                 if (f.delete()) removed++
             }

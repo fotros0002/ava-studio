@@ -11,8 +11,11 @@ import com.ava.studio.domain.model.Recording
 import com.ava.studio.domain.model.RecordingFilter
 import com.ava.studio.domain.model.RecordingSort
 import com.ava.studio.domain.model.SourceType
+import com.ava.studio.domain.model.Transcript
 import com.ava.studio.domain.repository.RecordingRepository
+import com.ava.studio.domain.repository.TranscriptRepository
 import com.ava.studio.domain.usecase.DeleteRecordingsUseCase
+import com.ava.studio.feature.transcription.TranscriptionOrchestrator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -31,8 +35,10 @@ import javax.inject.Inject
 @HiltViewModel
 class RecordingsViewModel @Inject constructor(
     private val repository: RecordingRepository,
+    private val transcriptRepository: TranscriptRepository,
     private val deleteRecordingsUseCase: DeleteRecordingsUseCase,
     private val fileManager: AudioFileManager,
+    private val orchestrator: TranscriptionOrchestrator,
     private val decoder: AudioDecoder
 ) : ViewModel() {
 
@@ -41,6 +47,14 @@ class RecordingsViewModel @Inject constructor(
 
     val recordings: StateFlow<List<Recording>> = repository.observeRecordings()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** نگاشت ضبط → آخرین متن مرتبط (برای CTA تبدیل به متن/مشاهده متن). */
+    val transcriptByRecording: StateFlow<Map<String, Transcript>> = transcriptRepository.observeAll()
+        .map { list ->
+            list.mapNotNull { t -> t.recordingId?.let { it to t } }
+                .toMap()
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     val filtered: StateFlow<List<Recording>> = combine(recordings, _libraryState) { list, state ->
         applyLibraryState(list, state)
@@ -120,13 +134,26 @@ class RecordingsViewModel @Inject constructor(
 
     fun deleteSelected() {
         viewModelScope.launch {
+            val busy = _selection.value.firstOrNull { orchestrator.isRecordingBusy(it) }
+            if (busy != null) {
+                _message.value = "حذف ممکن نیست: تبدیل صوت به متن برای یکی از فایل‌ها در جریان است. ابتدا آن را لغو کنید."
+                return@launch
+            }
             deleteRecordingsUseCase(_selection.value.toList())
+            _message.value = "${_selection.value.size} فایل حذف شد"
             clearSelection()
         }
     }
 
     fun deleteOne(id: String) {
-        viewModelScope.launch { deleteRecordingsUseCase(listOf(id)) }
+        viewModelScope.launch {
+            if (orchestrator.isRecordingBusy(id)) {
+                _message.value = "حذف ممکن نیست: تبدیل صوت به متن این فایل در جریان است. ابتدا آن را لغو کنید."
+                return@launch
+            }
+            deleteRecordingsUseCase(listOf(id))
+            _message.value = "فایل و متن مرتبط آن حذف شد"
+        }
     }
 
     fun import(uri: Uri) {

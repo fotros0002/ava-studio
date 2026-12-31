@@ -125,7 +125,8 @@ fun SettingsScreen(
             Spacer(Modifier.height(10.dp))
             Text("فرمت خروجی", style = MaterialTheme.typography.titleSmall, color = colors.text)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AudioFormat.entries.forEach { format ->
+                // OGG is import-only; recording/export formats exclude it
+                AudioFormat.entries.filter { it != AudioFormat.OGG }.forEach { format ->
                     FilterChip(
                         selected = settings.format == format,
                         onClick = { viewModel.setFormat(format) },

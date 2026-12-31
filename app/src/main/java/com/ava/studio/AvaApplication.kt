@@ -10,6 +10,8 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.ava.studio.audio.recording.RecordingService
+import com.ava.studio.feature.transcription.TranscriptionOrchestrator
+import com.ava.studio.feature.transcription.TranscriptionService
 import com.ava.studio.worker.TempCleanupWorker
 import dagger.hilt.android.HiltAndroidApp
 import java.util.concurrent.TimeUnit
@@ -19,6 +21,7 @@ import javax.inject.Inject
 class AvaApplication : Application(), Configuration.Provider {
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
+    @Inject lateinit var transcriptionOrchestrator: TranscriptionOrchestrator
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -27,6 +30,8 @@ class AvaApplication : Application(), Configuration.Provider {
         super.onCreate()
         createNotificationChannels()
         scheduleTempCleanup()
+        // بازیابی وضعیت پس از Restart: پردازش نیمه‌کاره به‌صورت قابل ادامه علامت می‌خورد.
+        transcriptionOrchestrator.restoreInterruptedTask()
     }
 
     private fun createNotificationChannels() {
@@ -43,6 +48,7 @@ class AvaApplication : Application(), Configuration.Provider {
         ).apply { description = getString(R.string.notif_channel_playback_desc) }
         nm.createNotificationChannel(recording)
         nm.createNotificationChannel(playback)
+        TranscriptionService.ensureChannel(this)
     }
 
     private fun scheduleTempCleanup() {
