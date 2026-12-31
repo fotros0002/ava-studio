@@ -1,5 +1,29 @@
 # CHANGELOG
 
+## 1.4.0-alpha.2 — 2027-01-01
+
+Production-domain build separation (final integration mission §6):
+
+### Added
+- `BuildConfig.DEFAULT_BASE_URL` per buildType — release defaults to
+  `https://ava.alihoseinian.ir` (API base `…/api/v1`); debug keeps the
+  emulator loopback `http://10.0.2.2:8080`. Dev IPs can no longer exist
+  in a release APK (CI `production` job verifies the DEX).
+- `network_security_config`: cleartext refused for every host in
+  release; a debug-only overlay allows it solely for 10.0.2.2 /
+  127.0.0.1 / localhost (emulator testing).
+- CI `production` job: assembleRelease with an ephemeral job-local
+  keystore (never committed; transparently marked as test-signing),
+  DEX anti-dev-IP verification, `AVA-Studio-Production-<version>-<sha7>.apk`
+  + SHA256SUMS artifact.
+
+### Changed
+- versionCode 5 → 6, versionName `1.4.0-alpha.1` → `1.4.0-alpha.2`.
+- R8 keep rules for BouncyCastle Ed25519, kotlinx-serialization, OkHttp.
+- Recording / playback / TinyASR / free-unlimited capture: untouched
+  (verified by diff scope + green 70/70 unit suite incl. 8/8 live-HTTP
+  E2E against the running license server).
+
 ## 1.4.0-alpha.1 — 2026-12-31
 
 License-server integration milestone: AVA Studio now talks to the real

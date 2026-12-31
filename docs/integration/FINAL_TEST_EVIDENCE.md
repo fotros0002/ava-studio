@@ -49,10 +49,14 @@
 | --- | --- | --- | --- |
 | 53014144837 | 2be1990 | success | build + unit 70/70 + emulator instrumented + artifact |
 | 53011870468 | 26699b6 | success | همان بالا |
-| Run این نشست | d98c8df | (پس از push) | + job جدید `production` (assembleRelease + بازبینی DEX + APK/SHA-256) |
+| Run این نشست (شاخهٔ نهایی) | b087c2f | در جریان | + job جدید `production` (assembleRelease + بازبینی DEX + APK/SHA-256) |
 
-- Emulator: آ府 اجرای واقعی در Run IDهای بالا (گزارش‌های `transcription_report` / `real_voice_report` / `live_stream_report` / `ui_evidence_report` در job summary).
+- Emulator: اثبات اجرای واقعی در Run IDهای بالا (گزارش‌های `transcription_report` / `real_voice_report` / `live_stream_report` / `ui_evidence_report` در job summary).
 - توضیح skipها: تنها skip موجه، `AvaServerHttpE2ETest` بدون سرور است (`Assume`) — در اجرای این نشست سرور موجود بود و **هیچ skipی رخ نداد** (70/70 با 0 skip).
+
+### CI مخزن سرور (`ava-license`) — محدودیت حساب، نه شکست کد
+
+مخزن سرور **private** است و سهمیهٔ دقیقه‌های Actions حساب به پایان رسیده: هر ۱۴ اجرا از آغاز مخزن با «صفر job» شکست خورده‌اند (بررسی API؛ آخرین Run `53040789352`؛ rerun با پیام `This workflow run cannot be retried` رد می‌شود). طبق §10 مأموریت این محدودیت به‌عنوان موفقیت گزارش نشده و **تست معادل مستقل اجرا شد**: همان مجموعهٔ کامل ۱۵۰/۱۵۰ روی HTTP واقعی در محیط ایجنت (PHP 8.4.29 + MariaDB 11.8.10) — بند ۱ همین سند. فعال‌سازی مجدد CI سرور نیازمند اقدام مالک (خرید دقیقه یا عمومی‌کردن مخزن) است؛ `ci.yml` بدون تغییر آمادهٔ اجراست.
 
 ## ۴. APK Production
 
