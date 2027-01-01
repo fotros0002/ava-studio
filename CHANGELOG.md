@@ -19,7 +19,9 @@ Production-domain build separation (final integration mission §6):
 
 ### Changed
 - versionCode 5 → 6, versionName `1.4.0-alpha.1` → `1.4.0-alpha.2`.
-- R8 keep rules for BouncyCastle Ed25519, kotlinx-serialization, OkHttp.
+- R8 keep rules for BouncyCastle Ed25519 (kotlinx-serialization and OkHttp
+  rely on their own shipped consumer rules; hand-written serialization
+  rules broke minifyReleaseWithR8 in CI run 53041196836 and were removed).
 - Recording / playback / TinyASR / free-unlimited capture: untouched
   (verified by diff scope + green 70/70 unit suite incl. 8/8 live-HTTP
   E2E against the running license server).

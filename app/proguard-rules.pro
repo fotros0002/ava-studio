@@ -22,15 +22,12 @@
 -keep class org.bouncycastle.crypto.CipherParameters { *; }
 -dontwarn org.bouncycastle.**
 
-# kotlinx.serialization: generated serializers are found reflectively by name
-# fallback paths (KSP output is direct-referenced, this is defense in depth).
--keepclassmembers @kotlinx.serialization.Serializable class ** {
-    static **$Companion;
-    static *** Companion;
-}
--keepclasseswithmembers class **$$serializer { *; }
--keepclassmembers class * implements kotlinx.serialization.KSerializer { *; }
--keep,includedescriptorclasses class com.ava.studio.**$$serializer { *; }
+# kotlinx.serialization 1.7.x ships its own consumer rules
+# (META-INF/proguard/kotlinx-serialization.proguard) that cover the
+# generated $$serializer classes and Companion accessors. Hand-written
+# rules here caused an R8 parse failure at release minification
+# (CI run 53041196836, :app:minifyReleaseWithR8, line 28) — do NOT
+# re-add them.
 
 # OkHttp / Okio ship their own consumer rules; silence remaining warnings.
 -dontwarn okhttp3.**
