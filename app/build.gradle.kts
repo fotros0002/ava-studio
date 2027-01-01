@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
 }
@@ -15,8 +16,8 @@ android {
         applicationId = "com.ava.studio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3.0-alpha.1"
+        versionCode = 6
+        versionName = "1.4.0-alpha.2"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
@@ -36,14 +37,37 @@ android {
         }
     }
 
+    signingConfigs {
+        // CI-only ephemeral signing (mission §11: keystore/credentials are NEVER
+        // committed). When the env vars are absent (local builds), release stays
+        // unsigned exactly as before.
+        if (System.getenv("AVA_SIGN_STORE_PATH") != null) {
+            create("ciRelease") {
+                storeFile = file(System.getenv("AVA_SIGN_STORE_PATH"))
+                storePassword = System.getenv("AVA_SIGN_STORE_PASS")
+                keyAlias = System.getenv("AVA_SIGN_KEY_ALIAS")
+                keyPassword = System.getenv("AVA_SIGN_KEY_PASS")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            // Emulator/loopback test server (mission §8). Dev IPs exist ONLY in
+            // debug builds — release carries the production domain.
+            buildConfigField("String", "DEFAULT_BASE_URL", "\"http://10.0.2.2:8080\"")
+        }
         release {
+            buildConfigField("String", "DEFAULT_BASE_URL", "\"https://ava.alihoseinian.ir\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (System.getenv("AVA_SIGN_STORE_PATH") != null) {
+                signingConfig = signingConfigs.getByName("ciRelease")
+            }
         }
     }
     compileOptions {
@@ -100,7 +124,14 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.common)
 
+    // License-server integration: one HTTP stack, JSON DTOs, Ed25519 lease checks
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.bouncycastle.provider)
+
     testImplementation(libs.junit4)
+    testImplementation(libs.okhttp.mockwebserver)
     // Real org.json for JVM unit tests (the android.jar stub throws).
     testImplementation("org.json:json:20240303")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")

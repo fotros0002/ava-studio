@@ -37,6 +37,8 @@ import androidx.navigation.navArgument
 import androidx.navigation.NavType
 import com.ava.studio.core.designsystem.avaColors
 import com.ava.studio.feature.about.AboutScreen
+import com.ava.studio.feature.account.AccountScreen
+import com.ava.studio.feature.account.LoginScreen
 import com.ava.studio.feature.dashboard.DashboardScreen
 import com.ava.studio.feature.dashboard.RecordScreen
 import com.ava.studio.feature.editor.EditorScreen
@@ -236,10 +238,26 @@ private fun AvaNavHost(navController: NavHostController, modifier: Modifier) {
                 onOpenSettings = { navController.navigate("settings") },
                 onOpenHelp = { navController.navigate("help") },
                 onOpenAbout = { navController.navigate("about") },
-                onOpenTranscription = { navController.navigate("transcription") }
+                onOpenTranscription = { navController.navigate("transcription") },
+                onOpenAccount = { navController.navigate("account") }
             )
         }
         composable("settings") { SettingsScreen(onBack = { navController.popBackStack() }) }
+        composable("account") {
+            AccountScreen(
+                onBack = { navController.popBackStack() },
+                onGoLogin = { navController.navigate("login") }
+            )
+        }
+        composable("login") {
+            LoginScreen(
+                onBack = { navController.popBackStack() },
+                onLoggedIn = {
+                    navController.popBackStack("account", inclusive = false)
+                    // بازگشت به حساب با دادهٔ تازه (refresh خودکار در initViewModel)
+                }
+            )
+        }
         composable("help") { HelpScreen(onBack = { navController.popBackStack() }) }
         composable("about") { AboutScreen(onBack = { navController.popBackStack() }) }
         composable(

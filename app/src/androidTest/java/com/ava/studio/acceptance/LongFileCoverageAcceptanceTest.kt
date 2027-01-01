@@ -76,7 +76,8 @@ class LongFileCoverageAcceptanceTest {
                 TinyAsrModelManager(context),
                 AudioDecoder(context),
                 recRepo,
-                trRepo
+                trRepo,
+                AlwaysAllowBillingGate()
             )
 
             orchestrator.startFromRecording(rec.id)
@@ -151,7 +152,8 @@ class LongFileCoverageAcceptanceTest {
                 TinyAsrModelManager(context),
                 AudioDecoder(context),
                 recRepo,
-                trRepo
+                trRepo,
+                AlwaysAllowBillingGate()
             )
 
             // ---- start, let some pieces complete, then CANCEL ----
@@ -253,7 +255,8 @@ class LongFileCoverageAcceptanceTest {
                 TinyAsrModelManager(context),
                 AudioDecoder(context),
                 recRepo,
-                trRepo
+                trRepo,
+                AlwaysAllowBillingGate()
             )
             orchestrator.startFromRecording(rec.id)
             val deadline = System.currentTimeMillis() + 60_000L

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Production / main network security config (mission §6 + §9):
+    HTTPS only — cleartext HTTP is refused for EVERY host, including the
+    production domain. Development hosts are allowed ONLY via the debug
+    source-set overlay (app/src/debug/res/xml) which never ships in the
+    release APK.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

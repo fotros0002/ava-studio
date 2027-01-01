@@ -5,7 +5,9 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/offline-transcription-tinyasr]
+    branches:
+      - feat/offline-transcription-tinyasr
+      - feat/license-server-integration
 
 env:
   # Keep tool versions pinned so CI is reproducible.
@@ -207,6 +209,118 @@ jobs:
           name: app-debug-${{ github.sha }}
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
+
+  # ── Production build (mission §6 + §11) ──────────────────────────────────
+  # release buildType: minified, production Base URL (https://ava.alihoseinian.ir),
+  # strict network-security-config, NO dev IPs. Signed with an EPHEMERAL keystore
+  # generated in the job (never committed, documented as test-signing — the real
+  # release keystore stays with the owner). Runs only after the full test job.
+  production:
+    needs: android
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Install cargo-ndk + NDK
+        run: |
+          cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+          sdkmanager "ndk;${NDK_VERSION}"
+
+      - name: Generate ephemeral signing keystore (never committed)
+        # PKCS12 requires key password == store password (a mismatch makes
+        # Gradle fail with "Given final block not properly padded" — seen in
+        # production job of run 53076502175). Use ONE signing password.
+        env:
+          SIGN_PASS: ava-ci-${{ github.run_id }}-signing
+        run: |
+          keytool -genkeypair -v -keystore /tmp/ava-release.keystore -storetype PKCS12 \
+            -storepass "$SIGN_PASS" -keypass "$SIGN_PASS" -alias ava_ci \
+            -keyalg RSA -keysize 2048 -validity 30 \
+            -dname "CN=AVA Studio CI Ephemeral, OU=CI, O=AVA, C=IR"
+          keytool -list -keystore /tmp/ava-release.keystore -storepass "$SIGN_PASS" | head -8
+          echo "AVA_SIGN_STORE_PATH=/tmp/ava-release.keystore" >> "$GITHUB_ENV"
+          echo "AVA_SIGN_STORE_PASS=$SIGN_PASS" >> "$GITHUB_ENV"
+          echo "AVA_SIGN_KEY_ALIAS=ava_ci" >> "$GITHUB_ENV"
+          echo "AVA_SIGN_KEY_PASS=$SIGN_PASS" >> "$GITHUB_ENV"
+
+      - name: Build production (release) APK
+        run: ./gradlew --no-daemon assembleRelease 2>&1 | tee release-build.log; exit ${PIPESTATUS[0]}
+
+      - name: Verify production APK (no dev IPs inside)
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          UNZIPPED=$(mktemp -d)
+          for dex in classes.dex classes2.dex classes3.dex; do
+            unzip -q -o "$APK" "$dex" -d "$UNZIPPED" 2>/dev/null || true
+          done
+          FOUND=0
+          for dex in "$UNZIPPED"/classes*.dex; do
+            [ -f "$dex" ] || continue
+            if strings "$dex" | grep -Eq '10\.0\.2\.2|http://127\.0\.0\.1:|http://localhost'; then
+              echo "::error::Dev endpoint found in $dex of the production APK"
+              FOUND=1
+            fi
+          done
+          [ "$FOUND" = 0 ] || { rm -rf "$UNZIPPED"; exit 1; }
+          if strings "$UNZIPPED"/classes*.dex | grep -q 'ava.alihoseinian.ir'; then
+            echo 'Production domain present in DEX strings (release default base URL)'
+          else
+            echo '::error::Production base URL not found in the production APK'
+            rm -rf "$UNZIPPED"; exit 1
+          fi
+          rm -rf "$UNZIPPED"
+
+      - name: Stage production APK + checksum
+        id: stage
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          VCODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
+          SHA7=${GITHUB_SHA::7}
+          OUT="AVA-Studio-Production-${VERSION}-${SHA7}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$OUT"
+          sha256sum "$OUT" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          echo "apk_name=$OUT" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VCODE" >> "$GITHUB_OUTPUT"
+          echo "sha7=$SHA7" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Production APK'
+            echo "- **File:** $OUT"
+            echo "- **Version:** $VERSION (versionCode $VCODE)"
+            echo "- **Commit:** ${GITHUB_SHA::7}"
+            echo '- **Base URL:** https://ava.alihoseinian.ir/api/v1 (release default)'
+            echo '- **Cleartext:** disabled (strict network-security-config)'
+            echo '- **Signing:** ephemeral CI keystore (test-signing, NOT the official release signature)'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload production APK artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AVA-Studio-Production-${{ github.sha }}
+          path: |
+            ${{ steps.stage.outputs.apk_name }}
+            SHA256SUMS.txt
+          retention-days: 90
 
   # Publishes the tested APK as a GitHub prerelease with checksums.
   # The APK is the SAME artifact the android job built and tested — no rebuild.

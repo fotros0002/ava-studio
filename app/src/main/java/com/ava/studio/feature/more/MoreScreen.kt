@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Info
@@ -58,7 +59,8 @@ fun MoreScreen(
     onOpenSettings: () -> Unit,
     onOpenHelp: () -> Unit,
     onOpenAbout: () -> Unit,
-    onOpenTranscription: () -> Unit
+    onOpenTranscription: () -> Unit,
+    onOpenAccount: () -> Unit
 ) {
     val colors = avaColors()
     val recordings by viewModel.recordings.collectAsStateWithLifecycle()
@@ -93,6 +95,12 @@ fun MoreScreen(
             title = "تبدیل صوت به متن",
             subtitle = "رونویسی آفلاین فارسی با مدل کم‌حجم",
             onClick = onOpenTranscription
+        )
+        MoreItem(
+            icon = Icons.Rounded.AccountCircle,
+            title = "حساب کاربری",
+            subtitle = "لایسنس، کیف اعتبار، اشتراک، دستگاه‌ها و حالت آفلاین",
+            onClick = onOpenAccount
         )
         MoreItem(
             icon = Icons.Rounded.Settings,
