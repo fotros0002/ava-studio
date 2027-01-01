@@ -56,13 +56,14 @@
 
 ## ۴. وضعیت GitHub Actions (تأیید از API — Run ID واقعی)
 
-- `53014144837` — success — push `2be1990` (build+unit+emulator+release) — 2026-12-31T18:07:56Z
-- `53011870468` — success — push `26699b6` — 2026-12-31T17:52:03Z
-- Run مأموریت این نشست: پس از push کامیت دامنهٔ Production، Run جدید با job `production` ثبت می‌شود (در FINAL_TEST_EVIDENCE به‌روزرسانی می‌شود).
+- `53079084914` — **success (هر ۳ job)** — push `e77ed18` (2027-01-01): android (build + unit + emulator) · **production** (assembleRelease + بازبینی DEX + APK/SHA-256) · release — ۱ این run منبع APK تحویلی است
+- `53014144837` / `53011870468` — success — pushهای `2be1990`/`26699b6` (build+unit+emulator)
+- دو شکست واسط production job شفاف مستند و رفع شد: R8 قاعدهٔ دستی kotlinx (`07b369a`) و PKCS12 دو-رمزی (`e77ed18`) — جدول کامل در `docs/integration/FINAL_TEST_EVIDENCE.md` §3
+- مخزن سرور (private): Actions به علت اتمام دقیقه‌های حساب اجرا نمی‌شود (۱۴/۱۴ صفر-job) — تست معادل مستقل ۱۵۰/۱۵۰ اجرا شد؛ جزئیات در `ava-license/docs/reports/FINAL_BACKEND_VALIDATION.md` §5
 
 ## ۵. موارد باقی‌مانده (نیازمند اقدام انسانی/مرحلهٔ بعد)
 
 1. **نصب سرور روی هاست** — توسط ایجنت لوکال با `DEPLOYMENT_HANDOFF` (خارج از scope این مأموریت طبق §1).
 2. **تأیید HTTPS از داخل شبکهٔ ایران** — از sandbox غیرایرانی ممکن نشد (DNS سبز؛ اتصال timeout).
-3. **Keystore رسمی Release** — مالک باید keystore رسمی بسازد؛ CI سازوکار env آماده دارد.
+3. **Keystore رسمی Release** — مالک باید keystore رسمی بسازد؛ CI سازوکار env آماده دارد (متغیرهای `AVA_SIGN_*` به‌صورت Secret). APK تحویلی با keystore موقت CI امضا شده و شفاف «تست-نصب» معرفی می‌شود.
 4. **چرخش PAT چت** — توکن ارائه‌شده در چت پس از پایان مأموریت باید revoke شود.

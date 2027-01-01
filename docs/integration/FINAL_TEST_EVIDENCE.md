@@ -49,7 +49,15 @@
 | --- | --- | --- | --- |
 | 53014144837 | 2be1990 | success | build + unit 70/70 + emulator instrumented + artifact |
 | 53011870468 | 26699b6 | success | همان بالا |
-| Run این نشست (شاخهٔ نهایی) | b087c2f | در جریان | + job جدید `production` (assembleRelease + بازبینی DEX + APK/SHA-256) |
+| 53079084914 | e77ed18 | **success (همهٔ ۳ job)** | android (build+unit+emulator) · **production** (assembleRelease + بازبینی DEX + APK/SHA-256) · release |
+
+مسیر رسیدن به run سبز (شفاف):
+
+| Run | شکست | ریشه (از لاگ واقعی job) | رفع |
+| --- | --- | --- | --- |
+| 53041196836 | production job | `minifyReleaseWithR8` — قاعدهٔ دستی `static **$Companion;` (proguard خط 28) قابل parse نبود؛ کتابخانه consumer rules خودش را دارد | حذف قواعد دستی — `07b369a` |
+| 53076502175 | production job | `packageRelease` — PKCS12 با دو رمز متفاوت (store≠key) قابل امضا نبود (`Given final block not properly padded`) | یک رمز واحد برای store/key — `e77ed18` |
+| 53076508039 | — | run رویداد `pull_request`؛ production/release طبق `if: push` به‌درستی skip شدند | — |
 
 - Emulator: اثبات اجرای واقعی در Run IDهای بالا (گزارش‌های `transcription_report` / `real_voice_report` / `live_stream_report` / `ui_evidence_report` در job summary).
 - توضیح skipها: تنها skip موجه، `AvaServerHttpE2ETest` بدون سرور است (`Assume`) — در اجرای این نشست سرور موجود بود و **هیچ skipی رخ نداد** (70/70 با 0 skip).
@@ -60,10 +68,11 @@
 
 ## ۴. APK Production
 
-- فایل: `artifacts/android/AVA-Studio-Production-1.4.0-alpha.2-<sha7>.apk` (از artifact همان Run سبز دانلود و commit شده)
-- SHA-256: در `artifacts/android/SHA256SUMS.txt`
-- Base URL: `https://ava.alihoseinian.ir` (release) — بازبینی DEX ضد IP توسعه در CI پاس شد
-- امضا: keystore موقت CI (شفاف — نه امضای رسمی) → `docs/RELEASE.md`
+- **فایل:** `artifacts/android/AVA-Studio-Production-1.4.0-alpha.2-e77ed18.apk` (14,856,951 بایت) — از artifact همان Run **53079084914** دانلود و commit شد
+- **SHA-256:** `2a984d2cd06200a7d7f2e740b35e17783da9d641e34bc4e907c35d29d16896f8` (بازبینی مستقل با `sha256sum` = دقیقاً `SHA256SUMS.txt` تولیدی CI)
+- **بازبینی مستقل محتوای APK (این نشست):** DEX شامل `ava.alihoseinian.ir` ✔؛ بدون `10.0.2.2` / `http://127.0.0.1:` / `http://localhost` ✔؛ `lib/arm64-v8a/libava_transcription.so` (TinyASR) و `libava_mp3.so` حاضر ✔؛ بلوک امضای v2/v3 (`APK Sig Block 42`) حاضر ✔
+- Base URL: `https://ava.alihoseinian.ir` (release) — بازبینی DEX ضد IP توسعه در CI نیز پاس شد
+- امضا: keystore موقت CI (شفاف — نه امضای رسمی) → `docs/RELEASE.md` و `artifacts/android/README.md`
 
 ## ۵. Production Domain
 
