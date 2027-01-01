@@ -244,18 +244,21 @@ jobs:
           sdkmanager "ndk;${NDK_VERSION}"
 
       - name: Generate ephemeral signing keystore (never committed)
+        # PKCS12 requires key password == store password (a mismatch makes
+        # Gradle fail with "Given final block not properly padded" — seen in
+        # production job of run 53076502175). Use ONE signing password.
         env:
-          KS_PASS: ava-ci-${{ github.run_id }}-ks
-          KEY_PASS: ava-ci-${{ github.run_id }}-key
+          SIGN_PASS: ava-ci-${{ github.run_id }}-signing
         run: |
           keytool -genkeypair -v -keystore /tmp/ava-release.keystore -storetype PKCS12 \
-            -storepass "$KS_PASS" -keypass "$KEY_PASS" -alias ava_ci \
+            -storepass "$SIGN_PASS" -keypass "$SIGN_PASS" -alias ava_ci \
             -keyalg RSA -keysize 2048 -validity 30 \
             -dname "CN=AVA Studio CI Ephemeral, OU=CI, O=AVA, C=IR"
+          keytool -list -keystore /tmp/ava-release.keystore -storepass "$SIGN_PASS" | head -8
           echo "AVA_SIGN_STORE_PATH=/tmp/ava-release.keystore" >> "$GITHUB_ENV"
-          echo "AVA_SIGN_STORE_PASS=$KS_PASS" >> "$GITHUB_ENV"
+          echo "AVA_SIGN_STORE_PASS=$SIGN_PASS" >> "$GITHUB_ENV"
           echo "AVA_SIGN_KEY_ALIAS=ava_ci" >> "$GITHUB_ENV"
-          echo "AVA_SIGN_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
+          echo "AVA_SIGN_KEY_PASS=$SIGN_PASS" >> "$GITHUB_ENV"
 
       - name: Build production (release) APK
         run: ./gradlew --no-daemon assembleRelease 2>&1 | tee release-build.log; exit ${PIPESTATUS[0]}
